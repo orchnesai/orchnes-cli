@@ -3,7 +3,15 @@
 All notable changes to `orchnes` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.2.1] — 2026-11-30
+### Added
+- Prebuilt binaries for Linux x64/arm64 (static musl), macOS x64/arm64 and Windows x64 on each GitHub Release, with `SHA256SUMS`.
+- npm package `orchnes`: `npx orchnes` / `npm install -g orchnes` downloads the matching binary on first run and verifies its SHA-256.
+
 ### Changed
+- `orchnes models` reports `env NAME: set` / `MISSING` instead of `key NAME: …` (wording only; the config field is still `api_key_env`).
+- Dependency updates (Dependabot).
 - Repository moved to the `orchnesai` organization: links, badges and install commands now use `github.com/orchnesai/...` (old `github.com/orchnes/...` links redirect).
 
 ### Fixed
