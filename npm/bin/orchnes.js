@@ -74,10 +74,11 @@ async function ensureBinary() {
   const expected = checksums[name];
   if (!expected) throw new Error(`checksums.json has no entry for ${name}`);
   const dir = path.join(cacheDir(process.env, process.platform, os.homedir()), pkg.version);
-  const bin = path.join(dir, name);
+  // Cache as plain `orchnes` so --help and errors show the real program name.
+  const bin = path.join(dir, process.platform === 'win32' ? 'orchnes.exe' : 'orchnes');
   if (fs.existsSync(bin) && sha256(bin) === expected) return bin;
   fs.mkdirSync(dir, {recursive: true});
-  const tmp = `${bin}.${process.pid}.download`;
+  const tmp = path.join(dir, `${name}.${process.pid}.download`);
   const url = `https://github.com/${REPO}/releases/download/v${pkg.version}/${name}`;
   try {
     await download(url, tmp);

@@ -40,6 +40,7 @@ test('package is a dependency-free launcher without install scripts, verified by
   assert.equal(pkg.scripts, undefined);
   assert.deepEqual(pkg.files.sort(), ['README.md', 'bin/orchnes.js', 'checksums.json']);
   assert.match(launcher, /checksum mismatch/);
+  assert.match(launcher, /process\.platform === 'win32' \? 'orchnes\.exe' : 'orchnes'/);
   assert.match(launcher, /releases\/download\/v\$\{pkg\.version\}/);
 });
 
