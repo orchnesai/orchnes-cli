@@ -4,6 +4,13 @@ All notable changes to `orchnes` are documented here. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-11-30
+### Added
+- `orchnes ask --model <id>` calls one configured model directly, with no tier routing and no fallback (also with `--dry-run` and `--log`). It cannot be combined with `--tier` or the routing flags, and `--sensitive` still applies. Anthropic `server_fallback` is ignored for a pinned model. Contributed by extremecoder-rgb in #11.
+
+### Changed
+- CI: all `github/codeql-action` steps stay on one version (Dependabot group).
+
 ## [0.2.2] — 2026-11-30
 ### Fixed
 - npm launcher caches the binary as `orchnes` (`orchnes.exe` on Windows), so `--help` shows the program name instead of the release asset name.
