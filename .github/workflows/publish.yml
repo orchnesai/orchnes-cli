@@ -7,7 +7,8 @@
 # and tests binaries without publishing anything.
 # Every job builds the triggering commit. If the version is already tagged, publishing
 # is refused unless the run is for that tag commit, so a re-run never ships code that
-# differs from the release. Published release assets are never overwritten.
+# differs from the release. The GitHub Release is built as a draft and published last,
+# with provenance; assets of a published release are never overwritten.
 # crates.io: Trusted Publishing (OIDC), environment `crates-io` (main, v* only).
 # npm: Trusted Publishing (OIDC) with provenance, environment `npm` (main, v* only);
 # the NPM_TOKEN environment secret is used only if present (first publish).
@@ -75,17 +76,19 @@ jobs:
           ua="orchnes-cli-release (https://github.com/orchnesai/orchnes-cli)"
           crates=$(missing "$(curl -s -o /dev/null -w '%{http_code}' -A "$ua" "https://crates.io/api/v1/crates/orchnes/$version")" crates.io)
           npm=$(missing "$(curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/orchnes/$version")" npm)
-          if out=$(gh release view "v$version" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets|length' 2>&1); then
+          # A release is complete once it is published (not a draft) and has SHA256SUMS.
+          if out=$(gh release view "v$version" -R "$GITHUB_REPOSITORY" --json isDraft,assets --jq 'if .isDraft then "" else .assets[].name end' 2>&1); then
             assets=$out
           elif printf '%s' "$out" | grep -qi 'release not found'; then
-            assets=0
+            assets=""
           else
             echo "::error::cannot read release v$version: $out"; exit 1
           fi
+          if printf '%s\n' "$assets" | grep -qx SHA256SUMS; then release=false; else release=true; fi
           echo "crates=$crates" >> "$GITHUB_OUTPUT"
           echo "npm=$npm" >> "$GITHUB_OUTPUT"
-          echo "release=$([ "$assets" -ge 6 ] && echo false || echo true)" >> "$GITHUB_OUTPUT"
-          echo "orchnes $version at $GITHUB_SHA: crates.io missing=$crates, npm missing=$npm, release assets=$assets, dry_run=$DRY_RUN"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "orchnes $version at $GITHUB_SHA: crates.io missing=$crates, npm missing=$npm, release missing=$release, dry_run=$DRY_RUN"
 
   crates:
     needs: plan
@@ -156,7 +159,9 @@ jobs:
     if: always() && needs.plan.outputs.dry_run != 'true' && needs.plan.outputs.release == 'true' && needs.binaries.result == 'success' && needs.crates.result != 'failure'
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create the GitHub Release and upload missing assets
+      contents: write # create the GitHub Release and upload its assets
+      id-token: write # sign the build provenance with Sigstore
+      attestations: write # store the provenance attestation on GitHub
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -165,24 +170,50 @@ jobs:
           merge-multiple: true
       - name: Checksums
         run: cd dist && sha256sum orchnes-* > SHA256SUMS && cat SHA256SUMS
-      - name: Create the release and upload only missing assets
+      - name: Attest build provenance (SLSA, signed with Sigstore)
+        id: attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/orchnes-*
+      - name: Add the provenance bundle to the release assets
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: cp "$BUNDLE" dist/orchnes.intoto.jsonl
+      - name: Create the release and upload its assets
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" -R "$GITHUB_REPOSITORY" --title "$tag" --target "$GITHUB_SHA" --generate-notes
+          if out=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft' 2>&1); then
+            draft=$out
+          elif printf '%s' "$out" | grep -qi 'release not found'; then
+            draft=missing
+          else
+            echo "::error::cannot read release $tag: $out"; exit 1
           fi
-          existing=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-          if printf '%s\n' "$existing" | grep -qx SHA256SUMS; then
-            # A published checksum file is authoritative: new builds must not replace it.
-            echo "::error::$tag already has SHA256SUMS but is missing binaries; fix the release by hand"; exit 1
-          fi
-          for f in dist/*; do
-            printf '%s\n' "$existing" | grep -qx "$(basename "$f")" || gh release upload "$tag" "$f" -R "$GITHUB_REPOSITORY"
+          case "$draft" in
+            missing)
+              # Assets go into a private draft; nobody can download them until it is published.
+              gh release create "$tag" -R "$GITHUB_REPOSITORY" --draft --title "$tag" --target "$GITHUB_SHA" --generate-notes ;;
+            true)
+              # A draft left by an earlier failed run (its assets were never public). It may only be
+              # finished by a re-run of the same commit, or the tag would not match the binaries.
+              target=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json targetCommitish --jq '.targetCommitish')
+              if [ "$target" != "$GITHUB_SHA" ]; then
+                echo "::error::draft $tag was started from $target, this run is $GITHUB_SHA; re-run the failed run, or delete the draft"; exit 1
+              fi ;;
+            *)
+              # Published assets are never replaced.
+              echo "::error::$tag is published but has no SHA256SUMS; fix the release by hand"; exit 1 ;;
+          esac
+          # Inside the draft, assets from an earlier failed run are replaced, so checksums and
+          # provenance always describe these builds. Publishing is the last step.
+          for f in dist/orchnes-* dist/orchnes.intoto.jsonl dist/SHA256SUMS; do
+            gh release upload "$tag" "$f" -R "$GITHUB_REPOSITORY" --clobber
           done
+          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft=false
 
   npm:
     needs: [plan, release]

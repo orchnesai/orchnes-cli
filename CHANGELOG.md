@@ -4,6 +4,14 @@ All notable changes to `orchnes` are documented here. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-11-30
+### Added
+- Each GitHub Release carries a Sigstore-signed SLSA build provenance attestation for its binaries (`orchnes.intoto.jsonl`), verifiable with `gh attestation verify`.
+
+### Changed
+- The GitHub Release is built as a draft and published only after all binaries, the provenance and `SHA256SUMS` are uploaded. A re-run after a failure finishes the draft with fresh builds, so checksums and provenance always describe the published binaries, and published assets are never replaced.
+- `SECURITY.md`: private reporting link, scope, supported versions and disclosure process.
+
 ## [0.2.3] — 2026-11-30
 ### Added
 - `orchnes ask --model <id>` calls one configured model directly, with no tier routing and no fallback (also with `--dry-run` and `--log`). It cannot be combined with `--tier` or the routing flags, and `--sensitive` still applies. Anthropic `server_fallback` is ignored for a pinned model. Contributed by extremecoder-rgb in #11.
