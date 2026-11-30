@@ -318,6 +318,14 @@ pub fn select_model<'a>(
     Ok(spec)
 }
 
+/// Like [`select_model`], but returns a copy with provider-side fallback turned
+/// off, so an explicitly requested model is the only model that can answer.
+pub fn pinned_model(cfg: &Config, id: &str, local_only: bool) -> Result<ModelSpec, GatewayError> {
+    let mut spec = select_model(cfg, id, local_only)?.clone();
+    spec.server_fallback = false;
+    Ok(spec)
+}
+
 /// One model that was tried and didn't answer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Attempt {
@@ -387,8 +395,8 @@ pub fn complete_model(
     local_only: bool,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(Completion, Vec<Attempt>), GatewayError> {
-    let spec = select_model(cfg, id, local_only)?;
-    complete_models(&[spec], transport, req, env)
+    let spec = pinned_model(cfg, id, local_only)?;
+    complete_models(&[&spec], transport, req, env)
 }
 
 fn complete_models(
@@ -672,6 +680,28 @@ mod tests {
 
         let err = complete_model(&cfg, &mock, &req(), "hosted", true, &|_| None).unwrap_err();
         assert!(matches!(err, GatewayError::NotSensitiveSafe { .. }));
+    }
+
+    #[test]
+    fn complete_model_disables_server_fallback_and_ignores_same_tier_models() {
+        let mut pinned = spec("pinned", Provider::Anthropic, Tier::T2);
+        pinned.server_fallback = true;
+        let cfg = Config {
+            models: vec![pinned, spec("peer", Provider::Openai, Tier::T2)],
+            timeout_secs: 5,
+        };
+        // A second reply is queued so a fallback to `peer` would succeed if it happened.
+        let mock = Mock::new(vec![Ok((529, "{}")), Ok((200, OPENAI_OK))]);
+        let err = complete_model(&cfg, &mock, &req(), "pinned", false, &|_| None).unwrap_err();
+        assert!(matches!(err, GatewayError::AllFailed { ref attempts } if attempts.len() == 1));
+        let seen = mock.seen.borrow();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0].body["model"], "pinned-model");
+        assert!(seen[0].body.get("fallbacks").is_none());
+        assert!(!seen[0].headers.iter().any(|(k, _)| k == "anthropic-beta"));
+        // The configured spec itself is unchanged; only the pinned copy is.
+        assert!(select_model(&cfg, "pinned", false).unwrap().server_fallback);
+        assert!(!pinned_model(&cfg, "pinned", false).unwrap().server_fallback);
     }
 
     #[test]

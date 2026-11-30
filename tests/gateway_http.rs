@@ -7,6 +7,7 @@ use std::net::TcpListener;
 use std::process::{Command, Output};
 use std::sync::mpsc;
 use std::thread;
+use std::time::Duration;
 
 /// What the fake provider received.
 struct Seen {
@@ -221,7 +222,12 @@ fn dry_run_and_models_never_print_keys() {
 
 #[test]
 fn ask_model_is_strict_and_supports_dry_run_and_log() {
-    let (base, rx) = fake_provider(vec![(200, OPENAI_OK), (529, ANTHROPIC_OVERLOADED)]);
+    // The third reply would answer a fallback request; the test asserts it is never used.
+    let (base, rx) = fake_provider(vec![
+        (200, OPENAI_OK),
+        (529, ANTHROPIC_OVERLOADED),
+        (200, OPENAI_OK),
+    ]);
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("g.yaml");
     fs::write(
@@ -229,7 +235,8 @@ fn ask_model_is_strict_and_supports_dry_run_and_log() {
         format!(
             "models:\n\
              \x20 - {{id: first, provider: openai, base_url: '{base}/v1', model: m1, tier: T3, price_in: 1.0, price_out: 2.0}}\n\
-             \x20 - {{id: second, provider: anthropic, base_url: '{base}', model: m2, tier: T2, api_key_env: K}}\n"
+             \x20 - {{id: second, provider: anthropic, base_url: '{base}', model: m2, tier: T2, api_key_env: K, server_fallback: true}}\n\
+             \x20 - {{id: peer, provider: openai, base_url: '{base}/v1', model: m3, tier: T2}}\n"
         ),
     )
     .unwrap();
@@ -255,7 +262,10 @@ fn ask_model_is_strict_and_supports_dry_run_and_log() {
         "{out}"
     );
     assert!(out.contains("order: second\n"), "{out}");
+    assert!(!out.contains("fallbacks"), "{out}");
+    assert!(!out.contains("anthropic-beta"), "{out}");
     assert!(!out.contains("first"));
+    assert!(!out.contains("peer"));
     assert!(!out.contains("secret"));
 
     // Successful --model call writes --log with existing format.
@@ -292,8 +302,20 @@ fn ask_model_is_strict_and_supports_dry_run_and_log() {
     let err = text(&o.stderr);
     assert!(err.contains("second: HTTP 529: Overloaded"), "{err}");
     assert!(!err.contains("first"), "{err}");
-    let _ = rx.recv().unwrap();
-    assert!(rx.try_recv().is_err(), "no fallback request should be sent");
+    assert!(!err.contains("peer"), "{err}");
+    let seen = rx.recv().unwrap();
+    assert_eq!(seen.request_line, "POST /v1/messages HTTP/1.1");
+    assert!(!seen.body.contains("fallbacks"), "{}", seen.body);
+    assert!(
+        !seen
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("anthropic-beta"))
+    );
+    assert!(
+        rx.recv_timeout(Duration::from_millis(500)).is_err(),
+        "no fallback request should be sent"
+    );
 }
 
 #[test]

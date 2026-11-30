@@ -129,7 +129,7 @@ orchnes ask --tier T2 --log run.log "..."      # append an agent-orchestra run-l
 ```
 
 How it chooses and recovers:
-- **Model** can be pinned directly with `--model <id>` to run against a specific configured model strictly without fallback.
+- **Model** can be pinned directly with `--model <id>` to run against a specific configured model strictly without fallback; `server_fallback` is ignored for a pinned model.
 - **Tier** comes from `--tier` or the routing matrix (`--complexity --risk --context --capability`).
 - **Order**: models of that tier in config order, then higher tiers only (T3 → T2 → T1). A weaker model never silently takes a harder task.
 - **Fallback**: any failure — HTTP error (429, 5xx, 529 overloaded…), timeout, refusal (`stop_reason: refusal`), content filter, empty answer, or an unset key env var — moves on to the next model; every attempt is reported on stderr.

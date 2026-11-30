@@ -256,11 +256,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 max_tokens,
             };
             if dry_run {
+                let pinned;
                 let (models, why) = match &selection {
-                    AskTarget::Model { id, why } => (
-                        vec![gateway::select_model(&cfg, id, sensitive)?],
-                        why.as_str(),
-                    ),
+                    AskTarget::Model { id, why } => {
+                        pinned = gateway::pinned_model(&cfg, id, sensitive)?;
+                        (vec![&pinned], why.as_str())
+                    }
                     AskTarget::Tier { tier, why } => {
                         let models = gateway::candidates(&cfg, *tier, sensitive);
                         if models.is_empty() {
