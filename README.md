@@ -31,7 +31,11 @@ From [crates.io](https://crates.io/crates/orchnes):
 cargo install orchnes
 ```
 
-Prebuilt binaries for Linux (x64/arm64), macOS (x64/arm64) and Windows (x64) are also attached to each [GitHub Release](https://github.com/orchnesai/orchnes-cli/releases) with `SHA256SUMS`.
+Prebuilt binaries for Linux (x64/arm64), macOS (x64/arm64) and Windows (x64) are also attached to each [GitHub Release](https://github.com/orchnesai/orchnes-cli/releases) with `SHA256SUMS`. From v0.2.4 on, each release also carries a Sigstore-signed SLSA build provenance attestation (`orchnes.intoto.jsonl`); check a binary with the GitHub CLI:
+
+```sh
+gh attestation verify orchnes-x86_64-unknown-linux-musl --repo orchnesai/orchnes-cli
+```
 
 From source (latest `main`):
 
