@@ -16,3 +16,8 @@ updates:
       interval: weekly
     commit-message:
       prefix: ci
+    groups:
+      # All codeql-action steps (init, analyze, upload-sarif) must share one version.
+      codeql-action:
+        patterns:
+          - "github/codeql-action*"
