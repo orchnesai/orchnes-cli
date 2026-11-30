@@ -3,6 +3,8 @@
 All notable changes to `orchnes` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.2.2] — 2026-11-30
 ### Fixed
 - npm launcher caches the binary as `orchnes` (`orchnes.exe` on Windows), so `--help` shows the program name instead of the release asset name.
 
