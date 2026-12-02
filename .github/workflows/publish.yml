@@ -122,8 +122,11 @@ jobs:
         include:
           - {os: ubuntu-latest, target: x86_64-unknown-linux-musl, ext: ""}
           - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, ext: ""}
-          - {os: macos-latest, target: aarch64-apple-darwin, ext: ""}
-          - {os: macos-latest, target: x86_64-apple-darwin, ext: ""}
+          # Both macOS targets build on the Intel image: macos-latest (arm64) jobs were
+          # cancelled three times on 2026-12-02 for lack of runner capacity. Xcode cross-
+          # compiles aarch64-apple-darwin; only the native x86_64 binary is smoke-tested.
+          - {os: macos-15-intel, target: aarch64-apple-darwin, ext: ""}
+          - {os: macos-15-intel, target: x86_64-apple-darwin, ext: ""}
           - {os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe"}
     runs-on: ${{ matrix.os }}
     steps:
@@ -144,7 +147,7 @@ jobs:
           mkdir -p dist
           cp "target/${{ matrix.target }}/release/orchnes${{ matrix.ext }}" "dist/orchnes-${{ matrix.target }}${{ matrix.ext }}"
       - name: Smoke test
-        if: matrix.target != 'x86_64-apple-darwin'
+        if: matrix.target != 'aarch64-apple-darwin'
         shell: bash
         run: ./dist/orchnes-${{ matrix.target }}${{ matrix.ext }} --version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
