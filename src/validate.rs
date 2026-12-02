@@ -143,7 +143,11 @@ mod tests {
         );
         fs::create_dir(root.join("skills/crlf/references")).unwrap();
         fs::write(root.join("skills/crlf/references/x.md"), "x").unwrap();
-        write_skill(root, "bom", "\u{feff}---\nname: bom\ndescription: Fine.\n---\n");
+        write_skill(
+            root,
+            "bom",
+            "\u{feff}---\nname: bom\ndescription: Fine.\n---\n",
+        );
         let report = validate(&root.join("skills")).unwrap();
         assert_eq!(report.checked, 2);
         assert!(report.errors.is_empty(), "{:?}", report.errors);

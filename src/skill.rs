@@ -218,7 +218,11 @@ mod tests {
         let crlf = GOOD.replace('\n', "\r\n");
         let bom_lf = format!("\u{feff}{GOOD}");
         let bom_crlf = format!("\u{feff}{crlf}");
-        let cases = [("crlf", &crlf), ("bom+lf", &bom_lf), ("bom+crlf", &bom_crlf)];
+        let cases = [
+            ("crlf", &crlf),
+            ("bom+lf", &bom_lf),
+            ("bom+crlf", &bom_crlf),
+        ];
         for (case, text) in cases {
             let (yaml, body) =
                 split_frontmatter(text, "demo").unwrap_or_else(|e| panic!("{case}: {e}"));
