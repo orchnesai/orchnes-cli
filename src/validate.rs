@@ -133,6 +133,27 @@ mod tests {
     }
 
     #[test]
+    fn accepts_windows_checkout_line_endings() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write_skill(
+            root,
+            "crlf",
+            "---\r\nname: crlf\r\ndescription: Fine.\r\n---\r\n\r\nSee `references/x.md`.\r\n",
+        );
+        fs::create_dir(root.join("skills/crlf/references")).unwrap();
+        fs::write(root.join("skills/crlf/references/x.md"), "x").unwrap();
+        write_skill(
+            root,
+            "bom",
+            "\u{feff}---\nname: bom\ndescription: Fine.\n---\n",
+        );
+        let report = validate(&root.join("skills")).unwrap();
+        assert_eq!(report.checked, 2);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+    }
+
+    #[test]
     fn repo_checks_apply_when_present() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();

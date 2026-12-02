@@ -69,17 +69,24 @@ impl Skill {
 }
 
 /// Splits SKILL.md text into (frontmatter YAML, body). `label` names the skill in errors.
+///
+/// Accepts a leading UTF-8 byte order mark and CRLF line endings, which Git for
+/// Windows produces on checkout with its default `core.autocrlf=true`.
 pub fn split_frontmatter<'a>(text: &'a str, label: &str) -> Result<(&'a str, &'a str), SkillError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let rest = text
         .strip_prefix("---\n")
+        .or_else(|| text.strip_prefix("---\r\n"))
         .ok_or_else(|| SkillError::MissingFrontmatter(label.into()))?;
     let end = rest
         .find("\n---")
         .ok_or_else(|| SkillError::UnterminatedFrontmatter(label.into()))?;
+    let yaml = &rest[..end];
+    let yaml = yaml.strip_suffix('\r').unwrap_or(yaml);
     let after = &rest[end + 4..];
     // Drop the rest of the closing `---` line and leading blank lines.
     let body = after.split_once('\n').map_or("", |(_, b)| b);
-    Ok((&rest[..end], body.trim_start_matches('\n')))
+    Ok((yaml, body.trim_start_matches(['\r', '\n'])))
 }
 
 pub fn parse_frontmatter(yaml: &str, label: &str) -> Result<Frontmatter, SkillError> {
@@ -204,6 +211,50 @@ mod tests {
         assert_eq!(fm.description, "Does a thing. Use it often.");
         assert_eq!(fm.license.as_deref(), Some("MIT"));
         assert_eq!(body, "# Demo\nBody.\n");
+    }
+
+    #[test]
+    fn accepts_crlf_and_bom() {
+        let crlf = GOOD.replace('\n', "\r\n");
+        let bom_lf = format!("\u{feff}{GOOD}");
+        let bom_crlf = format!("\u{feff}{crlf}");
+        let cases = [
+            ("crlf", &crlf),
+            ("bom+lf", &bom_lf),
+            ("bom+crlf", &bom_crlf),
+        ];
+        for (case, text) in cases {
+            let (yaml, body) =
+                split_frontmatter(text, "demo").unwrap_or_else(|e| panic!("{case}: {e}"));
+            assert!(!yaml.ends_with('\r'), "{case}: {yaml:?}");
+            assert!(body.starts_with("# Demo"), "{case}: {body:?}");
+            let fm = parse_frontmatter(yaml, "demo").unwrap();
+            assert_eq!(fm.name, "demo", "{case}");
+            assert_eq!(fm.description, "Does a thing. Use it often.", "{case}");
+            assert_eq!(fm.license.as_deref(), Some("MIT"), "{case}");
+        }
+    }
+
+    #[test]
+    fn crlf_still_rejects_missing_or_unterminated_frontmatter() {
+        assert!(matches!(
+            split_frontmatter("\u{feff}# no fm\r\n", "x"),
+            Err(SkillError::MissingFrontmatter(_))
+        ));
+        assert!(matches!(
+            split_frontmatter("---\r\nname: x\r\n", "x"),
+            Err(SkillError::UnterminatedFrontmatter(_))
+        ));
+    }
+
+    #[test]
+    fn load_skill_reads_crlf_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("demo");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), GOOD.replace('\n', "\r\n")).unwrap();
+        let skill = load_skill(&dir).unwrap();
+        assert_eq!(skill.name(), "demo");
     }
 
     #[test]
