@@ -4,6 +4,10 @@ All notable changes to `orchnes` are documented here. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.2.5] — 2026-12-03
+### Fixed
+- SKILL.md files with CRLF line endings or a leading UTF-8 byte order mark are now read correctly. Before, `validate`, `list`, `show`, `export` and `install` reported every such skill as "missing YAML frontmatter". This hit Windows users who clone a skills repo with Git's default `core.autocrlf=true` (for example, all 26 orchnes-360 skills failed).
+
 ## [0.2.4] — 2026-11-30
 ### Added
 - Each GitHub Release carries a Sigstore-signed SLSA build provenance attestation for its binaries (`orchnes.intoto.jsonl`), verifiable with `gh attestation verify`.
