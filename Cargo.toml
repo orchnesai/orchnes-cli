@@ -1,6 +1,6 @@
 [package]
 name = "orchnes"
-version = "0.2.5"
+version = "0.2.6"
 edition = "2024"
 license = "MIT"
 description = "Orchnes 360 CLI: install, validate, route and export Agent Skills, and call any model through one gateway"

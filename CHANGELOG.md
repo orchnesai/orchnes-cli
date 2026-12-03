@@ -4,6 +4,10 @@ All notable changes to `orchnes` are documented here. Versions follow [Semantic 
 
 ## [Unreleased]
 
+## [0.2.6] — 2026-12-03
+### Fixed
+- `validate` no longer reports "referenced file missing" for links with a section anchor such as `references/run.md#common-errors`. The anchor is dropped and only the file is checked.
+
 ## [0.2.5] — 2026-12-03
 ### Fixed
 - SKILL.md files with CRLF line endings or a leading UTF-8 byte order mark are now read correctly. Before, `validate`, `list`, `show`, `export` and `install` reported every such skill as "missing YAML frontmatter". This hit Windows users who clone a skills repo with Git's default `core.autocrlf=true` (for example, all 26 orchnes-360 skills failed).
