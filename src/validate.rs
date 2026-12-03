@@ -68,13 +68,15 @@ fn check_skill(dir: &Path, readme: Option<&str>, evals: Option<&Path>) -> Vec<St
 }
 
 /// Paths written as `` `references/...` `` (same as the regex `` `(references/[^`]+)` ``).
+/// A `#section` anchor is a link into the file, not part of its name, so it is dropped.
 pub fn referenced_files(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut rest = text;
     while let Some(i) = rest.find("`references/") {
         let after = &rest[i + 1..];
         let Some(j) = after.find('`') else { break };
-        found.push(&after[..j]);
+        let path = &after[..j];
+        found.push(path.split_once('#').map_or(path, |(file, _)| file));
         rest = &after[j + 1..];
     }
     found
@@ -92,6 +94,15 @@ mod tests {
             vec!["references/a.md", "references/c/d.md"]
         );
         assert!(referenced_files("`references/unclosed").is_empty());
+    }
+
+    #[test]
+    fn drops_section_anchors() {
+        let text = "see `references/run.md#common-errors` and `references/run.md`";
+        assert_eq!(
+            referenced_files(text),
+            vec!["references/run.md", "references/run.md"]
+        );
     }
 
     fn write_skill(root: &Path, folder: &str, text: &str) {
