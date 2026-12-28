@@ -37,6 +37,28 @@ Prebuilt binaries for Linux (x64/arm64), macOS (x64/arm64) and Windows (x64) are
 gh attestation verify orchnes-x86_64-unknown-linux-musl --repo orchnesai/orchnes-cli
 ```
 
+On Windows (PowerShell 5.1+, no Rust or npm needed), download the latest binary, verify its `SHA256SUMS` entry with `Get-FileHash`, and run a quick check:
+
+```powershell
+$asset = 'orchnes-x86_64-pc-windows-msvc.exe'
+$url = 'https://github.com/orchnesai/orchnes-cli/releases/latest/download'
+Invoke-WebRequest -Uri "$url/$asset" -OutFile $asset -UseBasicParsing
+Invoke-WebRequest -Uri "$url/SHA256SUMS" -OutFile 'SHA256SUMS' -UseBasicParsing
+
+$line = Get-Content 'SHA256SUMS' | ForEach-Object { $_.Trim() } | Where-Object { $_ -match ('\s' + [regex]::Escape($asset) + '$') } | Select-Object -First 1
+if (-not $line) { throw "Checksum entry not found for $asset" }
+$expected = ($line -split '\s+')[0].ToLower()
+$actual = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+if ($actual -ne $expected) { throw "SHA256 mismatch: expected $expected, got $actual" }
+
+Move-Item $asset 'orchnes.exe' -Force
+Unblock-File '.\orchnes.exe'
+.\orchnes.exe --version
+.\orchnes.exe --help
+```
+
+If you have the GitHub CLI installed, you can also verify provenance on Windows with `gh attestation verify .\orchnes.exe --repo orchnesai/orchnes-cli`.
+
 From source (latest `main`):
 
 ```sh
