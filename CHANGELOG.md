@@ -3,8 +3,14 @@
 All notable changes to `orchnes` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.3.0]
 ### Added
-- Gateway requests use bounded retries, backoff and `Retry-After` handling with deadline and budget limits. Ambiguous outcomes are reported as uncertain and do not fall through to another provider by default; refusal handling and redaction were strengthened ([PR #31](https://github.com/orchnesai/orchnes-cli/pull/31)). These changes are on `main`, not in v0.2.6.
+- Gateway requests use bounded retries, backoff and `Retry-After` handling with elapsed-time and attempt limits. Ambiguous outcomes are reported as uncertain and do not fall through to another provider by default; refusal handling and redaction were strengthened ([PR #31](https://github.com/orchnesai/orchnes-cli/pull/31)).
+- Reproducible no-model first-run example, package installation instructions and a checked library example ([PR #39](https://github.com/orchnesai/orchnes-cli/pull/39), [PR #40](https://github.com/orchnesai/orchnes-cli/pull/40)).
+### Changed
+- Gateway consumers matching `GatewayError` exhaustively must handle the new `Stopped`, `Uncertain` and `BudgetExhausted` variants. An uncertain result must be reconciled, not automatically replayed; explicit opt-in replay can be unsafe for non-idempotent requests.
+- Declare the minimum Rust compiler in the Cargo manifest and test that toolchain in CI. Add the docs.rs link and align crate/npm descriptions with supported APIs.
 
 ## [0.2.6] — 2026-12-03
 ### Fixed
