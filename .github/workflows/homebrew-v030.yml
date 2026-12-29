@@ -1,0 +1,96 @@
+name: Homebrew formula smoke v0.3.0
+on:
+  push:
+    branches:
+      - qa/homebrew-v030
+    paths:
+      - .github/workflows/homebrew-v030.yml
+permissions:
+  contents: read
+jobs:
+  homebrew:
+    if: github.repository == 'orchnesai/orchnes-cli' && github.ref == 'refs/heads/qa/homebrew-v030'
+    runs-on: macos-15-intel
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: Install isolated formula candidate into ephemeral runner tap
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$(uname -s)" = Darwin ]
+          [ "$(uname -m)" = x86_64 ]
+          uname -a
+          brew --version
+          tap=orchnesai/qa-homebrew-v030
+          brew tap-new --no-git "$tap"
+          file="$(brew --repository "$tap")/Formula/orchnes.rb"
+          mkdir -p "$(dirname "$file")"
+          cat > "$file" <<'FORMULA'
+          class Orchnes < Formula
+            desc "Validate, install, and export portable Agent Skills"
+            homepage "https://github.com/orchnesai/orchnes-cli"
+            url "https://github.com/orchnesai/orchnes-cli/archive/refs/tags/v0.3.0.tar.gz"
+            sha256 "7da52c50ab45040fc49908b7855573d3ac567e00aa4e72121ab67d4601e244da"
+            license "MIT"
+          
+            depends_on "rust" => :build
+          
+            deny_network_access!
+          
+            def fetch
+              system "cargo", "fetch", *std_cargo_fetch_args
+            end
+          
+            def install
+              system "cargo", "install", *std_cargo_args
+            end
+          
+            test do
+              assert_match "orchnes #{version}", shell_output("#{bin}/orchnes --version")
+              (testpath/"skills/demo/SKILL.md").write <<~MARKDOWN
+                ---
+                name: demo
+                description: A synthetic portable skill for package installation tests.
+                ---
+                Read `references/example.md` for the expected response.
+              MARKDOWN
+              (testpath/"skills/demo/references/example.md").write "portable-demo-ok\n"
+              assert_match "1 skills checked, 0 errors", shell_output("#{bin}/orchnes --skills-dir skills validate")
+              system bin/"orchnes", "--skills-dir", "skills", "install", "--target", "agents", "--dest", "exported", "demo"
+              assert_equal "portable-demo-ok\n", (testpath/"exported/.agents/skills/demo/references/example.md").read
+              (testpath/"skills/demo/references/example.md").unlink
+              assert_match "references/example.md", shell_output("#{bin}/orchnes --skills-dir skills validate 2>&1", 1)
+            end
+          end
+          FORMULA
+          printf '%s  %s\n' 'f568e6b356052c5e5b56ebb032f1a58f384fd5634601730b2ac5f008e7b1853d' "$file" | shasum -a 256 -c -
+          brew ruby -- -c "$file"
+          # Trust only this formula in this temporary GitHub-hosted VM; no registry publishing.
+          brew trust --formula "$tap/orchnes"
+      - name: Audit formula
+        id: audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew audit --strict orchnesai/qa-homebrew-v030/orchnes
+      - name: Build and install pinned source
+        if: always() && (steps.audit.outcome == 'success' || steps.audit.outcome == 'failure')
+        id: install
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install --build-from-source orchnesai/qa-homebrew-v030/orchnes
+          brew list --versions orchnesai/qa-homebrew-v030/orchnes
+          "$(brew --prefix orchnesai/qa-homebrew-v030/orchnes)/bin/orchnes" --version
+      - name: Verify installed behavior
+        if: always() && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew test --verbose orchnesai/qa-homebrew-v030/orchnes
+          echo "Native Homebrew formula install and synthetic fixture checks passed. Audit result recorded separately. No upstream publication or provider calls."
