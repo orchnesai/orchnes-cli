@@ -1,0 +1,129 @@
+name: WinGet v0.3.0 QA with signed Microsoft App Installer 1.30.320
+on:
+  push:
+    branches: ['qa/winget-client130-v030']
+    paths: ['.github/workflows/winget-client130-v030-qa.yml']
+permissions:
+  contents: read
+jobs:
+  winget:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify released CLI binary
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Output ([System.Runtime.InteropServices.RuntimeInformation]::OSDescription)
+          Write-Output ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)
+          $path = Join-Path $env:RUNNER_TEMP 'orchnes-v030.exe'
+          Invoke-WebRequest -Uri 'https://github.com/orchnesai/orchnes-cli/releases/download/v0.3.0/orchnes-x86_64-pc-windows-msvc.exe' -OutFile $path -TimeoutSec 90
+          $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+          if ($actual -ne 'CFC8528F1EE0C8AD94382BD2FD2B5922B5D90678ABA425E3E2EEC9130827513F') { throw 'Release checksum mismatch' }
+          Write-Output "BINARY_SHA256=$actual"
+          $version = & $path --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'orchnes 0.3.0') { throw 'Release binary version failed' }
+          Write-Output "BINARY_VERSION=$version"
+      - name: Verify and register exact stable Microsoft-signed App Installer for runner user
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'microsoft-winget-130320'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $bundle = Join-Path $dir 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+          $depZip = Join-Path $dir 'DesktopAppInstaller_Dependencies.zip'
+          $base = 'https://github.com/microsoft/winget-cli/releases/download/v1.30.320'
+          Invoke-WebRequest -UseBasicParsing -Uri "$base/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle" -OutFile $bundle -TimeoutSec 120
+          Invoke-WebRequest -UseBasicParsing -Uri "$base/DesktopAppInstaller_Dependencies.zip" -OutFile $depZip -TimeoutSec 120
+          $hash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
+          $depHash = (Get-FileHash -LiteralPath $depZip -Algorithm SHA256).Hash
+          if ($hash -ne 'B2E5161A4E767B18965712A709DDB1B9C01E277A315DEB0E125637FA2E627A3C') { throw 'Microsoft App Installer bundle checksum mismatch' }
+          if ($depHash -ne '30201A7A84D2204EC2F22729794F86F726CDE5C6F33437D1E54A2BC113B500A0') { throw 'Microsoft dependency ZIP checksum mismatch' }
+          Write-Output "MICROSOFT_BUNDLE_SHA256=$hash"
+          Write-Output "MICROSOFT_DEPENDENCY_ZIP_SHA256=$depHash"
+          # The signature digest is independently published in Microsoft.AppInstaller's official WinGet manifest.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($bundle)
+          try {
+            $entry = $archive.GetEntry('AppxSignature.p7x')
+            if (-not $entry) { throw 'Signed bundle is missing AppxSignature.p7x' }
+            $stream = $entry.Open()
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              $signatureHash = ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '')
+            } finally { $sha.Dispose(); $stream.Dispose() }
+          } finally { $archive.Dispose() }
+          if ($signatureHash -ne '59C552F00AA14C0A76C3DCD03F1A1FF30506D2AE1CFCE3E97910793F6C934B76') { throw 'Microsoft signature content digest mismatch' }
+          Write-Output "MICROSOFT_SIGNATURE_SHA256=$signatureHash"
+          $depRoot = Join-Path $dir 'dependencies'
+          Expand-Archive -LiteralPath $depZip -DestinationPath $depRoot
+          $deps = @(Get-ChildItem -LiteralPath (Join-Path $depRoot 'x64') -File)
+          if ($deps.Count -lt 1 -or $deps.Count -gt 10 -or @($deps | Where-Object {$_.Extension -notin '.appx','.msix'}).Count -ne 0) { throw 'Unexpected Microsoft x64 dependency archive layout' }
+          $deps | Select-Object Name,Length
+          # Signed current-user package deployment: OS trust checks remain enabled.
+          Add-AppxPackage -Path $bundle -DependencyPath @($deps.FullName) -ErrorAction Stop
+          $pkg = Get-AppxPackage -Name Microsoft.DesktopAppInstaller
+          if (-not $pkg -or $pkg.PackageFamilyName -ne 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe' -or $pkg.SignatureKind -notin 'Store','System' -or $pkg.Version -lt [version]'1.30.0.0') { throw 'Unexpected or untrusted registered Microsoft App Installer identity' }
+          $pkg | Select-Object Name,Version,PackageFamilyName,SignatureKind
+          $wg = Join-Path $pkg.InstallLocation 'winget.exe'
+          if (-not (Test-Path -LiteralPath $wg)) { throw 'Registered package executable is unavailable' }
+          $v = & $wg --version
+          if ($LASTEXITCODE -ne 0 -or $v -ne 'v1.30.320') { throw "Unexpected Microsoft WinGet CLI version: $v" }
+          Write-Output "NATIVE_WINGET_VERSION=$v"
+          "WINGET_QA_EXE=$wg" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Validate unchanged official WinGet 1.28 manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & $env:WINGET_QA_EXE validate --manifest 'qa/winget-v030/manifests/o/ORCHNES/OrchnesCLI/0.3.0'
+          if ($LASTEXITCODE -ne 0) { throw 'Native WinGet manifest validation failed' }
+          Write-Output 'WINGET_MANIFEST_VALIDATION=PASS'
+      - name: Install, verify version and hash, uninstall on disposable hosted VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = 'qa/winget-v030/manifests/o/ORCHNES/OrchnesCLI/0.3.0'
+          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\orchnes.exe'
+          $wg = $env:WINGET_QA_EXE
+          if ((Get-Command orchnes.exe -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $alias)) { throw 'Unexpected preinstalled command; refusing to overwrite' }
+          $changedSetting = $false
+          $installed = $false
+          try {
+            # Only on the disposable GitHub-hosted VM; never on the user's PC.
+            $settings = & $wg settings export | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot determine original runner LocalManifestFiles setting' }
+            $localSetting = $settings.adminSettings.LocalManifestFiles
+            if ($localSetting -isnot [bool]) { throw 'Cannot safely determine original runner LocalManifestFiles setting' }
+            if (-not $localSetting) {
+              & $wg settings --enable LocalManifestFiles
+              if ($LASTEXITCODE -ne 0) { throw 'Local manifest installation setting unavailable' }
+              $changedSetting = $true
+            }
+            & $wg install --manifest $manifest --scope user --silent --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw 'Native WinGet install failed' }
+            $installed = $true
+            if (-not (Test-Path -LiteralPath $alias)) { throw 'Portable command alias was not created' }
+            $version = & $alias --version
+            if ($LASTEXITCODE -ne 0 -or $version -ne 'orchnes 0.3.0') { throw 'Installed command version failed' }
+            $hash = (Get-FileHash -LiteralPath $alias -Algorithm SHA256).Hash
+            if ($hash -ne 'CFC8528F1EE0C8AD94382BD2FD2B5922B5D90678ABA425E3E2EEC9130827513F') { throw 'Installed command hash mismatch' }
+            Write-Output "WINGET_INSTALL=PASS VERSION=$version SHA256=$hash"
+            & $wg uninstall --manifest $manifest --silent --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw 'Native WinGet local uninstall failed' }
+            $installed = $false
+            if (Test-Path -LiteralPath $alias) { throw 'Portable command alias remains after uninstall' }
+            Write-Output 'WINGET_UNINSTALL=PASS'
+          } finally {
+            if ($installed) {
+              & $wg uninstall --manifest $manifest --silent --disable-interactivity
+              if ($LASTEXITCODE -ne 0) { Write-Warning 'Cleanup uninstall could not complete; runner is disposable' }
+            }
+            if ($changedSetting) {
+              & $wg settings --disable LocalManifestFiles
+              if ($LASTEXITCODE -ne 0) { throw 'Runner local-manifest setting cleanup failed' }
+              Write-Output 'LOCAL_MANIFEST_SETTING_RESTORED=YES'
+            }
+          }
