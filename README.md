@@ -11,7 +11,7 @@ the skills hold the knowledge; the runtime runs them across models.
 
 ## First run: a portable skill, no API key
 
-This reproducible example uses the published [v0.2.6 release](https://github.com/orchnesai/orchnes-cli/releases/tag/v0.2.6) before configuring a model. Install the CLI using the release asset for your platform (verify its checksum; see [Install](#install)). The example below uses a POSIX shell and `unzip`. It writes only to a new temporary directory and makes no model request.
+This reproducible example uses the published [v0.3.0 release](https://github.com/orchnesai/orchnes-cli/releases/tag/v0.3.0) before configuring a model. Install the CLI using the release asset for your platform (verify its checksum; see [Install](#install)). The example below uses a POSIX shell and `unzip`. It writes only to a new temporary directory and makes no model request.
 
 ```sh
 (
@@ -44,9 +44,11 @@ EOF
 )
 ```
 
-Expected: one skill checked, zero errors, one installed skill, one Cursor rule and one ZIP. The reference survives moving the output and renaming the source. The Cursor rule alone does not copy reference files; the install step supplies those files. This example was checked with the checksum-verified Linux x86-64 v0.2.6 binary on December 29, 2026. Other operating systems and live AI-client loading are separate tests.
+Expected: one skill checked, zero errors, one installed skill, one Cursor rule and one ZIP. The reference survives moving the output and renaming the source. The Cursor rule alone does not copy reference files; the install step supplies those files. This example was checked with the published npm v0.3.0 launcher and checksum-verified Linux x86-64 binary on December 29, 2026. The same fixture was also verified with v0.2.6. Other operating systems and live AI-client loading are separate tests.
 
-For the full 26-skill library, clone [Orchnes 360](https://github.com/orchnesai/orchnes-360), change into its checkout (`cd orchnes-360`), then run `orchnes validate` and choose the install target appropriate to your agent. Model inference is optional and provider charges may apply. New gateway retry/deadline/uncertain-outcome behavior merged in [PR #31](https://github.com/orchnesai/orchnes-cli/pull/31) was added after v0.2.6 and is included in the v0.3.0 source.
+For the full 26-skill library, clone [Orchnes 360](https://github.com/orchnesai/orchnes-360), change into its checkout (`cd orchnes-360`), then run `orchnes validate` and choose the install target appropriate to your agent. Model inference is optional and provider charges may apply. New gateway retry/deadline/uncertain-outcome behavior merged in [PR #31](https://github.com/orchnesai/orchnes-cli/pull/31) was added after v0.2.6 and is included in the published v0.3.0 release.
+
+Explore the 26 skills and generate local install commands without inference in the free [ORCHNES 360 Skill Explorer](https://huggingface.co/spaces/orchnes/ORCHNES-360-Skill-Explorer).
 
 Feedback on the first-run path is welcome: share OS/architecture, CLI version, the command that failed, and a sanitized error. See the [contributor guide](https://github.com/orchnesai/.github/blob/main/CONTRIBUTING.md).
 
@@ -55,17 +57,17 @@ Feedback on the first-run path is welcome: share OS/architecture, CLI version, t
 From [npm](https://www.npmjs.com/package/orchnes) (launcher for a prebuilt binary, no Rust needed). The first launch needs access to the matching GitHub release; subsequent launches can reuse a checksum-verified cached binary.
 
 ```sh
-npx orchnes@0.2.6 --help
-npm install -g orchnes@0.2.6
+npx orchnes@0.3.0 --help
+npm install -g orchnes@0.3.0
 ```
 
 From [crates.io](https://crates.io/crates/orchnes):
 
 ```sh
-cargo install orchnes --locked --version 0.2.6
+cargo install orchnes --locked --version 0.3.0
 ```
 
-Omit `--version` to install the latest published crate. The `--locked` option uses the packaged lockfile for reproducible dependencies. For Rust library/API reference (not the end-user CLI guide), see [docs.rs for v0.2.6](https://docs.rs/orchnes/0.2.6/orchnes/).
+Omit `--version` to install the latest published crate. The `--locked` option uses the packaged lockfile for reproducible dependencies. For Rust library/API reference (not the end-user CLI guide), see [docs.rs for v0.3.0](https://docs.rs/orchnes/0.3.0/orchnes/).
 
 Prebuilt binaries for Linux (x64/arm64), macOS (x64/arm64) and Windows (x64) are also attached to each [GitHub Release](https://github.com/orchnesai/orchnes-cli/releases) with `SHA256SUMS`. From v0.2.4 on, each release also carries a Sigstore-signed SLSA build provenance attestation (`orchnes.intoto.jsonl`); check a binary with the GitHub CLI:
 
@@ -81,7 +83,7 @@ cargo install --locked --git https://github.com/orchnesai/orchnes-cli
 cargo install --locked --path .
 ```
 
-The v0.3.0 source declares Rust 1.97 as its minimum supported compiler. CI checks the pinned 1.97.0 toolchain separately from stable. The verified v0.2.6 installation example above remains a release-specific baseline; see the registry for newer published versions.
+The v0.3.0 source declares Rust 1.97 as its minimum supported compiler. CI checks the pinned 1.97.0 toolchain separately from stable. The first-run example above is a release-specific v0.3.0 baseline; see the registry for newer published versions.
 
 Follow [GitHub releases](https://github.com/orchnesai/orchnes-cli/releases) for published versions and checksums. To receive release notifications only, use GitHub's **Watch → Custom → Releases** option (opt in; no account is needed to read releases).
 
