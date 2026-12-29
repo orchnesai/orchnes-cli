@@ -1,7 +1,7 @@
 name: WinGet v0.3.0 QA with signed Microsoft App Installer 1.30.320
 on:
   push:
-    branches: ['qa/winget-header-v030']
+    branches: ['qa/winget-uninstall-v030']
     paths: ['.github/workflows/winget-client130-v030-qa.yml']
 permissions:
   contents: read
@@ -31,6 +31,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
           $dir = Join-Path $env:RUNNER_TEMP 'microsoft-winget-130320'
           New-Item -ItemType Directory -Path $dir | Out-Null
           $bundle = Join-Path $dir 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
@@ -81,14 +82,20 @@ jobs:
           & $env:WINGET_QA_EXE validate --manifest 'qa/winget-v030/manifests/o/ORCHNES/OrchnesCLI/0.3.0'
           if ($LASTEXITCODE -ne 0) { throw 'Native WinGet manifest validation failed' }
           Write-Output 'WINGET_MANIFEST_VALIDATION=PASS'
-      - name: Install, verify version and hash, uninstall on disposable hosted VM
+      - name: Install, verify version and hash, uninstall exact registered product via winget source
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $manifest = 'qa/winget-v030/manifests/o/ORCHNES/OrchnesCLI/0.3.0'
           $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\orchnes.exe'
+          $arpRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
           $wg = $env:WINGET_QA_EXE
-          if ((Get-Command orchnes.exe -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $alias)) { throw 'Unexpected preinstalled command; refusing to overwrite' }
+          function Find-OurARP {
+            @(Get-ChildItem -LiteralPath $arpRoot -ErrorAction SilentlyContinue |
+              Where-Object { $_.PSChildName -like 'ORCHNES.OrchnesCLI*' } |
+              ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath })
+          }
+          if ((Get-Command orchnes.exe -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $alias) -or @(Find-OurARP).Count -ne 0) { throw 'Unexpected preinstalled package; refusing to overwrite' }
           $changedSetting = $false
           $installed = $false
           try {
@@ -111,19 +118,27 @@ jobs:
             $hash = (Get-FileHash -LiteralPath $alias -Algorithm SHA256).Hash
             if ($hash -ne 'CFC8528F1EE0C8AD94382BD2FD2B5922B5D90678ABA425E3E2EEC9130827513F') { throw 'Installed command hash mismatch' }
             Write-Output "WINGET_INSTALL=PASS VERSION=$version SHA256=$hash"
-            & $wg uninstall --manifest $manifest --silent --disable-interactivity
-            if ($LASTEXITCODE -ne 0) { throw 'Native WinGet local uninstall failed' }
+            $entries = @(Find-OurARP)
+            if ($entries.Count -ne 1) { throw "Expected exactly one scoped ARP entry, got $($entries.Count)" }
+            $record = $entries[0]
+            if ($record.WinGetPackageIdentifier -cne 'ORCHNES.OrchnesCLI' -or $record.DisplayVersion -ne '0.3.0' -or $record.Publisher -cne 'ORCHNES') { throw 'Installed ARP identity mismatch' }
+            $productCode = $record.PSChildName
+            if ($record.UninstallString -ne ("winget uninstall --product-code " + $productCode)) { throw 'ARP uninstall registration does not match supported native product-code command' }
+            Write-Output "ARP_REGISTERED_ID=$($record.WinGetPackageIdentifier) PRODUCT_CODE=$productCode VERSION=$($record.DisplayVersion)"
+            # A local manifest cannot be combined with --source. Native portable ARP registration supplies the product code.
+            # Microsoft Learn documents --source winget to avoid the Microsoft Store agreement prompt.
+            & $wg uninstall --product-code $productCode --source winget --scope user --exact --silent --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw 'Native WinGet exact product-code uninstall failed' }
             $installed = $false
-            if (Test-Path -LiteralPath $alias) { throw 'Portable command alias remains after uninstall' }
-            Write-Output 'WINGET_UNINSTALL=PASS'
+            if ((Test-Path -LiteralPath $alias) -or (Test-Path -LiteralPath $record.PSPath) -or @(Find-OurARP).Count -ne 0) { throw 'Portable alias or ARP entry remains after uninstall' }
+            Write-Output 'WINGET_UNINSTALL=PASS ALIAS_ABSENT=YES ARP_ABSENT=YES'
           } finally {
-            if ($installed) {
-              & $wg uninstall --manifest $manifest --silent --disable-interactivity
-              if ($LASTEXITCODE -ne 0) { Write-Warning 'Cleanup uninstall could not complete; runner is disposable' }
-            }
+            if ($installed) { Write-Warning 'Uninstall not verified; no retry; runner is disposable' }
             if ($changedSetting) {
               & $wg settings --disable LocalManifestFiles
               if ($LASTEXITCODE -ne 0) { throw 'Runner local-manifest setting cleanup failed' }
-              Write-Output 'LOCAL_MANIFEST_SETTING_RESTORED=YES'
             }
+            $restored = & $wg settings export | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $restored.adminSettings.LocalManifestFiles -ne $localSetting) { throw 'Runner local-manifest setting was not restored' }
+            Write-Output 'LOCAL_MANIFEST_SETTING_RESTORED=YES'
           }
