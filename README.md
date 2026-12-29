@@ -46,7 +46,7 @@ EOF
 
 Expected: one skill checked, zero errors, one installed skill, one Cursor rule and one ZIP. The reference survives moving the output and renaming the source. The Cursor rule alone does not copy reference files; the install step supplies those files. This example was checked with the checksum-verified Linux x86-64 v0.2.6 binary on December 29, 2026. Other operating systems and live AI-client loading are separate tests.
 
-For the full 26-skill library, clone [Orchnes 360](https://github.com/orchnesai/orchnes-360), then run `orchnes validate` and choose the install target appropriate to your agent. Model inference is optional and provider charges may apply. New gateway retry/deadline/uncertain-outcome behavior merged in [PR #31](https://github.com/orchnesai/orchnes-cli/pull/31) is on `main`, not in the v0.2.6 release.
+For the full 26-skill library, clone [Orchnes 360](https://github.com/orchnesai/orchnes-360), change into its checkout (`cd orchnes-360`), then run `orchnes validate` and choose the install target appropriate to your agent. Model inference is optional and provider charges may apply. New gateway retry/deadline/uncertain-outcome behavior merged in [PR #31](https://github.com/orchnesai/orchnes-cli/pull/31) is on `main`, not in the v0.2.6 release.
 
 Feedback on the first-run path is welcome: share OS/architecture, CLI version, the command that failed, and a sanitized error. See the [contributor guide](https://github.com/orchnesai/.github/blob/main/CONTRIBUTING.md).
 
