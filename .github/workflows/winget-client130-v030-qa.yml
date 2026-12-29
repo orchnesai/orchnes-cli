@@ -1,7 +1,7 @@
 name: WinGet v0.3.0 QA with signed Microsoft App Installer 1.30.320
 on:
   push:
-    branches: ['qa/winget-client130-v030']
+    branches: ['qa/winget-header-v030']
     paths: ['.github/workflows/winget-client130-v030-qa.yml']
 permissions:
   contents: read
