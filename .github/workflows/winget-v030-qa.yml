@@ -1,0 +1,77 @@
+name: WinGet v0.3.0 disposable QA
+on:
+  push:
+    branches: ['qa/winget-v030']
+    paths: ['.github/workflows/winget-v030-qa.yml']
+permissions:
+  contents: read
+jobs:
+  winget:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify exact Windows release binary and installed WinGet client
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Write-Output ([System.Runtime.InteropServices.RuntimeInformation]::OSDescription)
+          Write-Output ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)
+          $path = Join-Path $env:RUNNER_TEMP 'orchnes-v030.exe'
+          Invoke-WebRequest -Uri 'https://github.com/orchnesai/orchnes-cli/releases/download/v0.3.0/orchnes-x86_64-pc-windows-msvc.exe' -OutFile $path -TimeoutSec 90
+          $actual = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+          if ($actual -ne 'CFC8528F1EE0C8AD94382BD2FD2B5922B5D90678ABA425E3E2EEC9130827513F') { throw 'Release checksum mismatch' }
+          Write-Output "BINARY_SHA256=$actual"
+          $version = & $path --version
+          if ($LASTEXITCODE -ne 0 -or $version -ne 'orchnes 0.3.0') { throw 'Release binary version failed' }
+          Write-Output "BINARY_VERSION=$version"
+          if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) { throw 'Native WinGet is not available on this standard runner' }
+          winget --version
+          if ($LASTEXITCODE -ne 0) { throw 'Native WinGet cannot run on this standard runner' }
+      - name: Validate native WinGet 1.28 manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          winget validate --manifest 'qa/winget-v030/manifests/o/ORCHNES/OrchnesCLI/0.3.0'
+          if ($LASTEXITCODE -ne 0) { throw 'WinGet manifest validation failed or schema unsupported' }
+          Write-Output 'WINGET_MANIFEST_VALIDATION=PASS'
+      - name: Install, verify version/hash, and uninstall on disposable hosted VM
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $manifest = 'qa/winget-v030/manifests/o/ORCHNES/OrchnesCLI/0.3.0'
+          $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links\orchnes.exe'
+          if ((Get-Command orchnes.exe -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath $alias)) { throw 'Unexpected preinstalled command; refusing to overwrite' }
+          $enabled = $false
+          $installed = $false
+          try {
+            # This setting is changed only on the fresh, disposable GitHub-hosted runner.
+            winget settings --enable LocalManifestFiles
+            if ($LASTEXITCODE -ne 0) { throw 'Local manifest installation setting is unavailable' }
+            $enabled = $true
+            winget install --manifest $manifest --scope user --silent --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw 'Native WinGet local install failed' }
+            $installed = $true
+            if (-not (Test-Path -LiteralPath $alias)) { throw 'Portable command link was not created' }
+            $version = & $alias --version
+            if ($LASTEXITCODE -ne 0 -or $version -ne 'orchnes 0.3.0') { throw 'Installed command version failed' }
+            $hash = (Get-FileHash -LiteralPath $alias -Algorithm SHA256).Hash
+            if ($hash -ne 'CFC8528F1EE0C8AD94382BD2FD2B5922B5D90678ABA425E3E2EEC9130827513F') { throw 'Installed command hash mismatch' }
+            Write-Output "WINGET_INSTALL=PASS VERSION=$version SHA256=$hash"
+            winget uninstall --manifest $manifest --scope user --silent --disable-interactivity
+            if ($LASTEXITCODE -ne 0) { throw 'Native WinGet local uninstall failed' }
+            $installed = $false
+            if (Test-Path -LiteralPath $alias) { throw 'Portable command link remains after uninstall' }
+            Write-Output 'WINGET_UNINSTALL=PASS'
+          } finally {
+            if ($installed) {
+              winget uninstall --manifest $manifest --scope user --silent --disable-interactivity
+              if ($LASTEXITCODE -ne 0) { Write-Warning 'Cleanup uninstall could not complete; runner is disposable' }
+            }
+            if ($enabled) {
+              winget settings --disable LocalManifestFiles
+              if ($LASTEXITCODE -ne 0) { throw 'Runner local-manifest setting cleanup failed' }
+            }
+          }
