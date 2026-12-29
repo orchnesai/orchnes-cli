@@ -11,7 +11,7 @@ the skills hold the knowledge; the runtime runs them across models.
 
 ## First run: a portable skill, no API key
 
-Try the current published [v0.2.6 release](https://github.com/orchnesai/orchnes-cli/releases/tag/v0.2.6) before configuring a model. Install the CLI using the release asset for your platform (verify its checksum; see [Install](#install)). The example below uses a POSIX shell and `unzip`. It writes only to a new temporary directory and makes no model request.
+This reproducible example uses the published [v0.2.6 release](https://github.com/orchnesai/orchnes-cli/releases/tag/v0.2.6) before configuring a model. Install the CLI using the release asset for your platform (verify its checksum; see [Install](#install)). The example below uses a POSIX shell and `unzip`. It writes only to a new temporary directory and makes no model request.
 
 ```sh
 (
@@ -46,7 +46,7 @@ EOF
 
 Expected: one skill checked, zero errors, one installed skill, one Cursor rule and one ZIP. The reference survives moving the output and renaming the source. The Cursor rule alone does not copy reference files; the install step supplies those files. This example was checked with the checksum-verified Linux x86-64 v0.2.6 binary on December 29, 2026. Other operating systems and live AI-client loading are separate tests.
 
-For the full 26-skill library, clone [Orchnes 360](https://github.com/orchnesai/orchnes-360), change into its checkout (`cd orchnes-360`), then run `orchnes validate` and choose the install target appropriate to your agent. Model inference is optional and provider charges may apply. New gateway retry/deadline/uncertain-outcome behavior merged in [PR #31](https://github.com/orchnesai/orchnes-cli/pull/31) is on `main`, not in the v0.2.6 release.
+For the full 26-skill library, clone [Orchnes 360](https://github.com/orchnesai/orchnes-360), change into its checkout (`cd orchnes-360`), then run `orchnes validate` and choose the install target appropriate to your agent. Model inference is optional and provider charges may apply. New gateway retry/deadline/uncertain-outcome behavior merged in [PR #31](https://github.com/orchnesai/orchnes-cli/pull/31) was added after v0.2.6 and is included in the v0.3.0 source.
 
 Feedback on the first-run path is welcome: share OS/architecture, CLI version, the command that failed, and a sanitized error. See the [contributor guide](https://github.com/orchnesai/.github/blob/main/CONTRIBUTING.md).
 
@@ -81,7 +81,7 @@ cargo install --locked --git https://github.com/orchnesai/orchnes-cli
 cargo install --locked --path .
 ```
 
-The current `main` development workflow uses stable Rust. The documented v0.2.6 release is distinct from `main`; the [December 29 CI run](https://github.com/orchnesai/orchnes-cli/actions/runs/52501841185) tested the then-current development source with Rust 1.101.0. A minimum supported Rust version is not yet declared.
+The v0.3.0 source declares Rust 1.97 as its minimum supported compiler. CI checks the pinned 1.97.0 toolchain separately from stable. The verified v0.2.6 installation example above remains a release-specific baseline; see the registry for newer published versions.
 
 Follow [GitHub releases](https://github.com/orchnesai/orchnes-cli/releases) for published versions and checksums. To receive release notifications only, use GitHub's **Watch → Custom → Releases** option (opt in; no account is needed to read releases).
 

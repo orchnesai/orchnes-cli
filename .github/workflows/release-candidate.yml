@@ -1,0 +1,61 @@
+# Build the release matrix on first-party release candidate PRs, without publication.
+# Uses the same five targets and runner choices as publish.yml; macOS ARM is cross-compiled.
+name: Release candidate binaries
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    if: startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: x86_64-unknown-linux-musl, ext: ""}
+          - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, ext: ""}
+          # Both macOS targets build on the Intel image: macos-latest (arm64) jobs were
+          # cancelled three times on 2026-12-02 for lack of runner capacity. Xcode cross-
+          # compiles aarch64-apple-darwin; only the native x86_64 binary is smoke-tested.
+          - {os: macos-15-intel, target: aarch64-apple-darwin, ext: ""}
+          - {os: macos-15-intel, target: x86_64-apple-darwin, ext: ""}
+          - {os: windows-latest, target: x86_64-pc-windows-msvc, ext: ".exe"}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+      - name: Build
+        shell: bash
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }}
+          mkdir -p dist
+          cp "target/${{ matrix.target }}/release/orchnes${{ matrix.ext }}" "dist/orchnes-${{ matrix.target }}${{ matrix.ext }}"
+      - name: Smoke test
+        if: matrix.target != 'aarch64-apple-darwin'
+        shell: bash
+        run: |
+          set -euo pipefail
+          binary="./dist/orchnes-${{ matrix.target }}${{ matrix.ext }}"
+          expected=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          "$binary" --version | grep -Fx "orchnes $expected"
+          "$binary" --help
+          mkdir -p candidate-fixture/skills/demo
+          printf '%s\n' '---' 'name: demo' 'description: Candidate smoke test.' '---' 'Read the instructions.' > candidate-fixture/skills/demo/SKILL.md
+          "$binary" --skills-dir candidate-fixture/skills validate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orchnes-${{ matrix.target }}
+          path: dist/orchnes-${{ matrix.target }}${{ matrix.ext }}
+          if-no-files-found: error
+          retention-days: 5

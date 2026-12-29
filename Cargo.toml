@@ -1,12 +1,14 @@
 [package]
 name = "orchnes"
-version = "0.2.6"
+version = "0.3.0"
 edition = "2024"
+rust-version = "1.97"
 license = "MIT"
-description = "Orchnes 360 CLI: install, validate, route and export Agent Skills, and call any model through one gateway"
+description = "Orchnes 360 CLI: validate, install and export Agent Skills, route tasks, and call OpenAI-compatible or Anthropic APIs"
 authors = ["Ömer Faruk Alibal"]
 repository = "https://github.com/orchnesai/orchnes-cli"
 homepage = "https://orchnes.com"
+documentation = "https://docs.rs/orchnes"
 keywords = ["agent-skills", "ai-agents", "llm", "orchestration", "cli"]
 categories = ["command-line-utilities", "development-tools"]
 readme = "README.md"
