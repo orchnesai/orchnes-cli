@@ -1,0 +1,128 @@
+name: Homebrew binary formula smoke v0.3.0
+on:
+  push:
+    branches:
+      - qa/homebrew-binary-v030
+    paths:
+      - .github/workflows/homebrew-binary-v030.yml
+permissions:
+  contents: read
+jobs:
+  homebrew:
+    if: github.repository == 'orchnesai/orchnes-cli' && github.ref == 'refs/heads/qa/homebrew-binary-v030'
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    env:
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+    steps:
+      - name: Install isolated formula candidate into ephemeral runner tap
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ "$(uname -s)" = Darwin ]
+          [ "$(uname -m)" = x86_64 ]
+          uname -a
+          brew --version
+          tap=orchnesai/qa-homebrew-binary-v030
+          brew tap-new --no-git "$tap"
+          file="$(brew --repository "$tap")/Formula/orchnes.rb"
+          mkdir -p "$(dirname "$file")"
+          cat > "$file" <<'FORMULA'
+          class Orchnes < Formula
+            desc "Validate, install, and export portable Agent Skills"
+            homepage "https://github.com/orchnesai/orchnes-cli"
+            version "0.3.0"
+            license "MIT"
+          
+            on_arm do
+              url "https://github.com/orchnesai/orchnes-cli/releases/download/v0.3.0/orchnes-aarch64-apple-darwin"
+              sha256 "9105cd118bfa13cd5dd1132c7cd0612e5eaacb0882f29846729559317b8e3e4b"
+            end
+          
+            on_intel do
+              url "https://github.com/orchnesai/orchnes-cli/releases/download/v0.3.0/orchnes-x86_64-apple-darwin"
+              sha256 "42964edf7266f9c485ee784e62e4b4f97adc77912117ab7318c8cb884435d6ed"
+            end
+          
+            depends_on :macos
+          
+            deny_network_access!
+          
+            resource "license" do
+              url "https://raw.githubusercontent.com/orchnesai/orchnes-cli/885dbbae44407b7058ec866740d81bc5b9348b3d/LICENSE"
+              sha256 "f0d76f0ed479d9a226813d3258d980b083b29d0e8dd9ebf04831df1f280c84c5"
+            end
+          
+            def install
+              if Hardware::CPU.arm?
+                bin.install "orchnes-aarch64-apple-darwin" => "orchnes"
+              else
+                bin.install "orchnes-x86_64-apple-darwin" => "orchnes"
+              end
+              resource("license").stage do
+                prefix.install "LICENSE"
+              end
+            end
+          
+            test do
+              assert_match "orchnes #{version}", shell_output("#{bin}/orchnes --version")
+              (testpath/"skills/demo/SKILL.md").write <<~MARKDOWN
+                ---
+                name: demo
+                description: A synthetic portable skill for package installation tests.
+                ---
+                Read `references/example.md` for the expected response.
+              MARKDOWN
+              (testpath/"skills/demo/references/example.md").write "portable-demo-ok\n"
+              assert_match "1 skills checked, 0 errors", shell_output("#{bin}/orchnes --skills-dir skills validate")
+              system bin/"orchnes", "--skills-dir", "skills", "install", "--target", "agents", "--dest", "exported", "demo"
+              assert_equal "portable-demo-ok\n", (testpath/"exported/.agents/skills/demo/references/example.md").read
+              (testpath/"skills/demo/references/example.md").unlink
+              assert_match "references/example.md", shell_output("#{bin}/orchnes --skills-dir skills validate 2>&1", 1)
+            end
+          end
+          FORMULA
+          printf '%s  %s\n' '7e045beb51fbc583b17f724144c1483788b0f128207322cde3f462f4525c672a' "$file" | shasum -a 256 -c -
+          brew ruby -- -c "$file"
+          # Trust only this formula in this temporary GitHub-hosted VM; no registry publishing.
+          brew trust --formula "$tap/orchnes"
+      - name: Audit formula
+        id: audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew audit --strict orchnesai/qa-homebrew-binary-v030/orchnes
+      - name: Install pinned release binary
+        if: always() && (steps.audit.outcome == 'success' || steps.audit.outcome == 'failure')
+        id: install
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew install --formula orchnesai/qa-homebrew-binary-v030/orchnes
+          brew list --versions orchnesai/qa-homebrew-binary-v030/orchnes
+          exe="$(brew --prefix orchnesai/qa-homebrew-binary-v030/orchnes)/bin/orchnes"
+          test "$("$exe" --version)" = "orchnes 0.3.0"
+          printf "%s  %s\n" "42964edf7266f9c485ee784e62e4b4f97adc77912117ab7318c8cb884435d6ed" "$exe" | shasum -a 256 -c -
+          file "$exe"
+          test -f "$(brew --prefix orchnesai/qa-homebrew-binary-v030/orchnes)/LICENSE"
+      - name: Verify installed behavior
+        if: always() && steps.install.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          brew test --verbose orchnesai/qa-homebrew-binary-v030/orchnes
+          echo "Native prebuilt-binary Homebrew installation and synthetic fixture checks passed. Audit result recorded separately. No upstream publication or provider calls."
+      - name: Uninstall isolated candidate
+        if: always() && (steps.install.outcome == 'success' || steps.install.outcome == 'failure')
+        shell: bash
+        run: |
+          set -euo pipefail
+          f=orchnesai/qa-homebrew-binary-v030/orchnes
+          if brew list --versions "$f" | grep -q .; then
+            brew uninstall "$f"
+          fi
+          test -z "$(brew list --versions "$f")"
+          echo "Ephemeral formula removed; no package publication."
