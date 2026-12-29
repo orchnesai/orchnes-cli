@@ -1,7 +1,7 @@
 {
   "name": "orchnes",
   "version": "0.0.0",
-  "description": "Orchnes 360 CLI: install, validate, route and export Agent Skills, and call any model through one gateway",
+  "description": "Orchnes 360 CLI: validate, install and export Agent Skills, route tasks, and call OpenAI-compatible or Anthropic APIs",
   "license": "MIT",
   "author": "Ömer Faruk Alibal",
   "homepage": "https://orchnes.com",
