@@ -3,6 +3,8 @@
 All notable changes to `orchnes` are documented here. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
+### Added
+- Gateway requests use bounded retries, backoff and `Retry-After` handling with deadline and budget limits. Ambiguous outcomes are reported as uncertain and do not fall through to another provider by default; refusal handling and redaction were strengthened ([PR #31](https://github.com/orchnesai/orchnes-cli/pull/31)). These changes are on `main`, not in v0.2.6.
 
 ## [0.2.6] — 2026-12-03
 ### Fixed
