@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: CLI questions and usage discussions
+    url: https://github.com/orchnesai/orchnes-cli/discussions
+    about: Ask general questions before opening a bug or feature request.
+  - name: Private security report
+    url: https://github.com/orchnesai/orchnes-cli/security/advisories/new
+    about: Report potential vulnerabilities privately.

@@ -3,8 +3,8 @@
 [![npm](https://img.shields.io/npm/v/orchnes.svg)](https://www.npmjs.com/package/orchnes) [![crates.io](https://img.shields.io/crates/v/orchnes.svg)](https://crates.io/crates/orchnes) [![Downloads](https://img.shields.io/crates/d/orchnes.svg)](https://crates.io/crates/orchnes) [![CI](https://github.com/orchnesai/orchnes-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/orchnesai/orchnes-cli/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) ![Rust](https://img.shields.io/badge/Rust-2024-orange) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/orchnesai/orchnes-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/orchnesai/orchnes-cli)
 
 `orchnes` is the command-line companion of [**Orchnes 360**](https://github.com/orchnesai/orchnes-360), a library of [Agent Skills](https://agentskills.io)
-(skill folders, each with a `SKILL.md` and an optional `references/` folder). It installs skills into any AI agent, validates them,
-exports them to other agents' instruction formats, routes tasks to model tiers, and calls hosted or local models through one gateway.
+(skill folders, each with a `SKILL.md` and an optional `references/` folder). It validates skills, installs them for supported targets,
+exports them to nine instruction formats, routes tasks to model tiers, and calls supported OpenAI-compatible or Anthropic models. Compatible local endpoints are supported; hosted providers may charge for inference.
 
 It is the first step of the **runtime layer** in the Orchnes 360 [`ROADMAP.md`](https://github.com/orchnesai/orchnes-360/blob/main/ROADMAP.md):
 the skills hold the knowledge; the runtime runs them across models.
