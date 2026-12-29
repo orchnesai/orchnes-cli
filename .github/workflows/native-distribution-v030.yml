@@ -1,0 +1,153 @@
+name: Native distribution smoke v0.3.0
+on:
+  push:
+    branches:
+      - qa/native-distribution-v030
+    paths:
+      - .github/workflows/native-distribution-v030.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-distribution-v030-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-smoke:
+    if: github.repository == 'orchnesai/orchnes-cli' && github.ref == 'refs/heads/qa/native-distribution-v030'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            os: Darwin
+            arch: arm64
+            asset: orchnes-aarch64-apple-darwin
+            sha256: 9105cd118bfa13cd5dd1132c7cd0612e5eaacb0882f29846729559317b8e3e4b
+          - runner: macos-15-intel
+            os: Darwin
+            arch: x86_64
+            asset: orchnes-x86_64-apple-darwin
+            sha256: 42964edf7266f9c485ee784e62e4b4f97adc77912117ab7318c8cb884435d6ed
+          - runner: ubuntu-24.04-arm
+            os: Linux
+            arch: aarch64
+            asset: orchnes-aarch64-unknown-linux-musl
+            sha256: 7f993d15be41d68e0390e91d5ef289095b78c199853d17a439f9debac8b6ffcb
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Verify official release and native target
+        shell: bash
+        env:
+          ASSET: ${{ matrix.asset }}
+          EXPECTED_SHA: ${{ matrix.sha256 }}
+          EXPECTED_OS: ${{ matrix.os }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          [ "$(uname -s)" = "$EXPECTED_OS" ]
+          [ "$(uname -m)" = "$EXPECTED_ARCH" ]
+          uname -a
+          work="$(mktemp -d "${RUNNER_TEMP}/orchnes-native.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          cd "$work"
+          mkdir -p home output
+          base=https://github.com/orchnesai/orchnes-cli/releases/download/v0.3.0
+          curl --fail --silent --show-error --location --max-time 120 "$base/$ASSET" -o orchnes
+          curl --fail --silent --show-error --location --max-time 30 "$base/SHA256SUMS" -o SHA256SUMS
+          python3 - "$ASSET" "$EXPECTED_SHA" <<'PY'
+          from pathlib import Path
+          import hashlib, sys
+          asset, expected = sys.argv[1:]
+          checks = {line.split()[1].lstrip("*"): line.split()[0] for line in Path("SHA256SUMS").read_text().splitlines() if line.strip()}
+          actual=hashlib.sha256(Path("orchnes").read_bytes()).hexdigest()
+          assert checks[asset] == expected == actual, (asset, checks[asset], expected, actual)
+          print(f"Asset sha256 matched API-pinned digest and release sums: {asset} {actual}")
+          PY
+          file orchnes
+          chmod 0700 orchnes
+          git -c credential.helper= -c http.extraHeader= clone --quiet --depth 1 --branch v0.3.1 https://github.com/orchnesai/orchnes-360.git source
+          test "$(git -C source rev-parse HEAD)" = 4df37d1ee108d9b9e1ba8616a41b341116273690
+          git -C source rev-parse HEAD
+          # All writes confined to temporary job directory; no provider credentials or external inference.
+          python3 - <<'PY'
+          from pathlib import Path, PurePosixPath
+          import hashlib, os, shutil, subprocess, zipfile
+          root=Path.cwd()
+          binary=root/"orchnes"
+          source=root/"source/skills"
+          env={"PATH":"/usr/bin:/bin", "HOME":str(root/"home"), "TMPDIR":str(root), "LANG":"C.UTF-8"}
+          def cmd(*args, expected=0):
+              p=subprocess.run([str(binary),*map(str,args)],cwd=root,env=env,capture_output=True,text=True,timeout=30)
+              assert p.returncode==expected,(args,p.returncode,p.stdout,p.stderr)
+              return p.stdout.strip(),p.stderr.strip()
+          def manifest(folder):
+              return {p.relative_to(folder).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in folder.rglob("*") if p.is_file()}
+          expected=manifest(source)
+          names={d.name for d in source.iterdir() if d.is_dir()}
+          assert len(names)==26 and len(expected)==131
+          assert cmd("--version")[0]=="orchnes 0.3.0"
+          print(cmd("--version")[0])
+          assert "26 skills checked, 0 errors" in cmd("--skills-dir",source,"validate")[0]
+          targets=["agents","claude","cline","codex","cursor","copilot","gemini","windsurf"]
+          formats=["agents-md","bundle","cursor","copilot","gemini","claude-zip","windsurf","continue","aider"]
+          for target in targets:
+              dest=root/("target-"+target)
+              cmd("install","--skills-dir",source,"--target",target,"--scope","project","--dest",dest)
+              path=list(dest.rglob("token-economy/SKILL.md"))
+              assert len(path)==1 and manifest(path[0].parent.parent)==expected,target
+              dest.rename(root/("moved-"+target))
+          outputs={}
+          for fmt in formats:
+              dest=root/("export-"+fmt)
+              msg,_=cmd("export","--skills-dir",source,"--format",fmt,"--out",dest)
+              files=manifest(dest)
+              assert files,fmt
+              outputs[fmt]=files
+              dest.rename(root/("relocated-"+fmt))
+              print("export",fmt,msg)
+          negative=root/"negative"
+          shutil.copytree(source,negative)
+          (negative/"token-economy/references/recipes.md").unlink()
+          out,err=cmd("--skills-dir",negative,"validate",expected=1)
+          assert "recipes.md" in out+err,(out,err)
+          print("PASS negative: missing reference correctly rejected (exit 1)")
+          (root/"source").rename(root/"source-renamed")
+          assert not (root/"source").exists()
+          for target in targets:
+              moved=root/("moved-"+target)
+              assert not (root/("target-"+target)).exists()
+              path=list(moved.rglob("token-economy/SKILL.md"))
+              assert len(path)==1
+              installed=path[0].parent.parent
+              assert manifest(installed)==expected,target
+              assert "26 skills checked, 0 errors" in cmd("--skills-dir",installed,"validate")[0]
+              print("PASS install + relocation + validation:",target,"26 skills, 131 files")
+          for fmt in formats:
+              dest=root/("relocated-"+fmt)
+              assert not (root/("export-"+fmt)).exists() and manifest(dest)==outputs[fmt],fmt
+          cursor=root/"relocated-cursor"/".cursor/rules"
+          assert {p.stem for p in cursor.glob("*.mdc")}==names
+          for name in names:
+              if any(k.startswith(name+"/references/") for k in expected):
+                  assert f".agents/skills/{name}/references/" in (cursor/f"{name}.mdc").read_text(),name
+          restored={}
+          zips=root/"relocated-claude-zip"
+          assert {p.stem for p in zips.glob("*.zip")}==names
+          for z in zips.glob("*.zip"):
+              with zipfile.ZipFile(z) as f:
+                  assert f.testzip() is None
+                  entries=[n for n in f.namelist() if not n.endswith("/")]
+                  assert len(entries)==len(set(entries))
+                  for n in entries:
+                      assert not PurePosixPath(n).is_absolute() and ".." not in PurePosixPath(n).parts and n not in restored
+                      restored[n]=hashlib.sha256(f.read(n)).hexdigest()
+          assert restored==expected
+          assert "T1" in cmd("route","--complexity","1","--risk","3","--context","1","--capability","1","--sensitive")[0]
+          print("PASS native runtime: 8 install labels, 9 export formats, 26 ZIPs/131 byte-identical files, 26 cursor rules, 8 post-relocation validations, missing-reference negative and routing")
+          print("Scope: no model/provider requests; no AI-client loading, signing or notarization assertions.")
+          PY
