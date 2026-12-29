@@ -9,12 +9,46 @@ exports them to other agents' instruction formats, routes tasks to model tiers, 
 It is the first step of the **runtime layer** in the Orchnes 360 [`ROADMAP.md`](https://github.com/orchnesai/orchnes-360/blob/main/ROADMAP.md):
 the skills hold the knowledge; the runtime runs them across models.
 
+## First run: a portable skill, no API key
+
+Try the current published [v0.2.6 release](https://github.com/orchnesai/orchnes-cli/releases/tag/v0.2.6) before configuring a model. Install the CLI using the release asset for your platform (verify its checksum; see [Install](#install)). The example below uses a POSIX shell and `unzip`. It writes only to a new temporary directory and makes no model request.
+
 ```sh
-cargo install orchnes
-git clone https://github.com/orchnesai/orchnes-360 && cd orchnes-360
-orchnes install --target agents      # Codex, Cursor, Copilot, Gemini CLI, Windsurf read .agents/skills/
-orchnes ask --tier T2 "Plan a newsletter signup feature"
+(
+  set -eu
+  work="$(mktemp -d)"
+  cd "$work"
+  mkdir -p skills/demo/references
+  cat > skills/demo/SKILL.md <<'EOF'
+---
+name: demo
+description: Demonstrate a portable skill with a relative reference.
+---
+Read `references/example.md` for the expected response.
+EOF
+  printf '%s\n' 'portable-demo-ok' > skills/demo/references/example.md
+
+  orchnes --version
+  orchnes --skills-dir skills validate
+  orchnes --skills-dir skills install --target agents --dest exported demo
+  orchnes --skills-dir skills export --format cursor --out exported
+  orchnes --skills-dir skills export --format claude-zip --out exported
+  mv skills source-renamed
+  mv exported relocated
+
+  grep -Fx 'portable-demo-ok' relocated/.agents/skills/demo/references/example.md
+  grep -F '.agents/skills/demo/references/' relocated/.cursor/rules/demo.mdc
+  unzip -p relocated/demo.zip demo/references/example.md | grep -Fx 'portable-demo-ok'
+  unzip -t relocated/demo.zip
+  printf 'Files: %s/relocated\n' "$work"
+)
 ```
+
+Expected: one skill checked, zero errors, one installed skill, one Cursor rule and one ZIP. The reference survives moving the output and renaming the source. The Cursor rule alone does not copy reference files; the install step supplies those files. This example was checked with the checksum-verified Linux x86-64 v0.2.6 binary on December 29, 2026. Other operating systems and live AI-client loading are separate tests.
+
+For the full 26-skill library, clone [Orchnes 360](https://github.com/orchnesai/orchnes-360), change into its checkout (`cd orchnes-360`), then run `orchnes validate` and choose the install target appropriate to your agent. Model inference is optional and provider charges may apply. New gateway retry/deadline/uncertain-outcome behavior merged in [PR #31](https://github.com/orchnesai/orchnes-cli/pull/31) is on `main`, not in the v0.2.6 release.
+
+Feedback on the first-run path is welcome: share OS/architecture, CLI version, the command that failed, and a sanitized error. See the [contributor guide](https://github.com/orchnesai/.github/blob/main/CONTRIBUTING.md).
 
 ## Install
 
