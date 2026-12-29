@@ -38,3 +38,27 @@ jobs:
       - run: cargo publish --dry-run --locked
       # npm launcher (distribution of the prebuilt binaries).
       - run: node --test npm/test/*.test.mjs
+
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: orchnesai/orchnes-360
+          ref: 4e918d97e336652c7f6d46d3e9aa2f7547389aef
+          path: orchnes-360
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: 1.97.0
+      - run: rustc --version && cargo --version
+      - run: cargo test --locked
+        env:
+          ORCHNES_SKILLS_DIR: ${{ github.workspace }}/orchnes-360/skills
+      - run: cargo doc --no-deps --locked
+        env:
+          RUSTDOCFLAGS: '-D warnings'
+      - run: cargo install --locked --path . --root "$RUNNER_TEMP/orchnes-msrv" && "$RUNNER_TEMP/orchnes-msrv/bin/orchnes" --version
