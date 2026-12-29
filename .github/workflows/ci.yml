@@ -27,9 +27,13 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - run: cargo test --locked
         env:
           ORCHNES_SKILLS_DIR: ${{ github.workspace }}/orchnes-360/skills
+      # Keep the public library API documentation and examples buildable.
+      - run: cargo doc --no-deps --locked
+        env:
+          RUSTDOCFLAGS: '-D warnings'
       # Proves the crate packages and builds exactly as crates.io would receive it.
       - run: cargo publish --dry-run --locked
       # npm launcher (distribution of the prebuilt binaries).

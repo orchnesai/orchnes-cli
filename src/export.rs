@@ -17,17 +17,17 @@ pub enum Format {
     AgentsMd,
     /// SKILLS.md: every SKILL.md body with a table of contents
     Bundle,
-    /// .cursor/rules/<name>.mdc per skill
+    /// `.cursor/rules/<name>.mdc` per skill
     Cursor,
     /// .github/copilot-instructions.md: index of skills + agent-behavior (install skills natively with `orchnes install --target copilot`)
     Copilot,
     /// GEMINI.md (same content as agents-md)
     Gemini,
-    /// <name>.zip per skill folder, for Claude.ai upload
+    /// `<name>.zip` per skill folder, for Claude.ai upload
     ClaudeZip,
-    /// .windsurf/rules/<name>.md per skill
+    /// `.windsurf/rules/<name>.md` per skill
     Windsurf,
-    /// .continue/rules/<name>.md per skill
+    /// `.continue/rules/<name>.md` per skill
     Continue,
     /// CONVENTIONS.md (same content as bundle)
     Aider,

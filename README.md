@@ -52,18 +52,20 @@ Feedback on the first-run path is welcome: share OS/architecture, CLI version, t
 
 ## Install
 
-From [npm](https://www.npmjs.com/package/orchnes) (prebuilt binary, no Rust needed):
+From [npm](https://www.npmjs.com/package/orchnes) (launcher for a prebuilt binary, no Rust needed). The first launch needs access to the matching GitHub release; subsequent launches can reuse a checksum-verified cached binary.
 
 ```sh
-npx orchnes --help
-npm install -g orchnes
+npx orchnes@0.2.6 --help
+npm install -g orchnes@0.2.6
 ```
 
 From [crates.io](https://crates.io/crates/orchnes):
 
 ```sh
-cargo install orchnes
+cargo install orchnes --locked --version 0.2.6
 ```
+
+Omit `--version` to install the latest published crate. The `--locked` option uses the packaged lockfile for reproducible dependencies. For Rust library/API reference (not the end-user CLI guide), see [docs.rs for v0.2.6](https://docs.rs/orchnes/0.2.6/orchnes/).
 
 Prebuilt binaries for Linux (x64/arm64), macOS (x64/arm64) and Windows (x64) are also attached to each [GitHub Release](https://github.com/orchnesai/orchnes-cli/releases) with `SHA256SUMS`. From v0.2.4 on, each release also carries a Sigstore-signed SLSA build provenance attestation (`orchnes.intoto.jsonl`); check a binary with the GitHub CLI:
 
@@ -74,12 +76,12 @@ gh attestation verify orchnes-x86_64-unknown-linux-musl --repo orchnesai/orchnes
 From source (latest `main`):
 
 ```sh
-cargo install --git https://github.com/orchnesai/orchnes-cli
+cargo install --locked --git https://github.com/orchnesai/orchnes-cli
 # or, inside a clone
-cargo install --path .
+cargo install --locked --path .
 ```
 
-Built and tested with Rust 1.97.
+The current `main` development workflow uses stable Rust. The documented v0.2.6 release is distinct from `main`; the [December 29 CI run](https://github.com/orchnesai/orchnes-cli/actions/runs/52501841185) tested the then-current development source with Rust 1.101.0. A minimum supported Rust version is not yet declared.
 
 Follow [GitHub releases](https://github.com/orchnesai/orchnes-cli/releases) for published versions and checksums. To receive release notifications only, use GitHub's **Watch → Custom → Releases** option (opt in; no account is needed to read releases).
 
