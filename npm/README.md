@@ -1,6 +1,6 @@
 # orchnes
 
-npm distribution of **orchnes**, the [Orchnes 360](https://github.com/orchnesai/orchnes-360) command-line tool: install Agent Skills into any AI agent, validate them, export them to other agents' formats, route tasks to model tiers and call hosted or local models through one gateway.
+npm distribution of **orchnes**, the [Orchnes 360](https://github.com/orchnesai/orchnes-360) command-line tool: validate Agent Skills, install them for supported targets, export them to nine formats, route tasks to model tiers and call supported OpenAI-compatible or Anthropic APIs through one gateway. Compatible local endpoints are supported; hosted providers may charge for inference.
 
 ```sh
 npx orchnes --help

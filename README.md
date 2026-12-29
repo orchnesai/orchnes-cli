@@ -81,6 +81,8 @@ cargo install --path .
 
 Built and tested with Rust 1.97.
 
+Follow [GitHub releases](https://github.com/orchnesai/orchnes-cli/releases) for published versions and checksums. To receive release notifications only, use GitHub's **Watch → Custom → Releases** option (opt in; no account is needed to read releases).
+
 ## Commands
 
 Every command reads skills from `--skills-dir` (default `./skills`).
