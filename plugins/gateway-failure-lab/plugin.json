@@ -1,0 +1,11 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "orchnes-gateway-failure-lab",
+  "version": "0.1.0",
+  "description": "Run repeatable, keyless HTTP gateway regression tests against an explicitly selected ORCHNES CLI binary. Detect duplicate sends, uncertain outcomes, refusals and deadline overruns with independent primary and backup request counts.",
+  "author": {"name":"ORCHNES","url":"https://github.com/orchnesai"},
+  "homepage": "https://github.com/orchnesai/orchnes-cli",
+  "repository": "https://github.com/orchnesai/orchnes-cli",
+  "license": "MIT",
+  "keywords": ["gateway-testing","http","regression-testing","model-routing","developer-tools"]
+}
