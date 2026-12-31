@@ -9,6 +9,26 @@ exports them to nine instruction formats, routes tasks to model tiers, and calls
 It is the first step of the **runtime layer** in the Orchnes 360 [`ROADMAP.md`](https://github.com/orchnesai/orchnes-360/blob/main/ROADMAP.md):
 the skills hold the knowledge; the runtime runs them across models.
 
+## Try it in the first minute (Linux / POSIX shell)
+
+Use a disposable directory so existing project rules are not changed. Git, Node.js 18 or newer, npm and a POSIX shell are needed. The first run downloads public release artifacts; no model API key or inference is needed. The npm and ORCHNES caches are confined to the temporary directory, and the subshell stops on any failed step.
+
+```sh
+(
+  set -eu
+  work="$(mktemp -d)"
+  export npm_config_cache="$work/npm-cache"
+  export ORCHNES_CACHE_DIR="$work/orchnes-cache"
+  git clone --depth 1 --branch v0.3.1 https://github.com/orchnesai/orchnes-360.git "$work/skills"
+  cd "$work/skills"
+  npx --yes orchnes@0.3.0 validate
+  npx --yes orchnes@0.3.0 install --target agents --dest "$work/demo" token-economy
+  printf 'Installed files: %s\n' "$work/demo/.agents/skills/token-economy"
+)
+```
+
+Expected: **26 skills checked, 0 errors**, and one installed skill with its reference file, at the printed path. The pinned Linux x86-64 package was tested on December 31, 2026. A fresh download requires network access; first-run speed depends on network and machine. This checks local tooling, not model behavior or native loading by an AI client. When finished, remove the temporary directory if you no longer need its files.
+
 ## First run: a portable skill, no API key
 
 This reproducible example uses the published [v0.3.0 release](https://github.com/orchnesai/orchnes-cli/releases/tag/v0.3.0) before configuring a model. Install the CLI using the release asset for your platform (verify its checksum; see [Install](#install)). The example below uses a POSIX shell and `unzip`. It writes only to a new temporary directory and makes no model request.
