@@ -21,10 +21,13 @@ pub fn validate(skills_dir: &Path) -> Result<Report, SkillError> {
     let readme = fs::read_to_string(root.join("README.md")).ok();
     let evals = root.join("evals");
     let evals = evals.is_dir().then_some(evals);
-    let errors = dirs
+    let mut errors: Vec<String> = dirs
         .iter()
         .flat_map(|d| check_skill(d, readme.as_deref(), evals.as_deref()))
         .collect();
+    if dirs.is_empty() {
+        errors.push("no skill directories found".into());
+    }
     Ok(Report {
         checked: dirs.len(),
         errors,
@@ -33,6 +36,11 @@ pub fn validate(skills_dir: &Path) -> Result<Report, SkillError> {
 
 fn check_skill(dir: &Path, readme: Option<&str>, evals: Option<&Path>) -> Vec<String> {
     let folder = dir.file_name().unwrap_or_default().to_string_lossy();
+    if crate::export::files_under(dir).is_err() {
+        return vec![format!(
+            "{folder}: source tree contains unreadable or nonregular entries"
+        )];
+    }
     let Ok(text) = fs::read_to_string(dir.join("SKILL.md")) else {
         return vec![format!("{folder}: SKILL.md missing")];
     };
@@ -60,11 +68,39 @@ fn check_skill(dir: &Path, readme: Option<&str>, evals: Option<&Path>) -> Vec<St
         errors.push(format!("{folder}: not listed in README.md"));
     }
     for r in referenced_files(&text) {
-        if !dir.join(r).exists() {
-            errors.push(format!("{folder}: referenced file missing: {r}"));
+        match reference_status(dir, r) {
+            Ok(()) => (),
+            Err(reason) => errors.push(format!("{folder}: referenced file {reason}: {r}")),
         }
     }
     errors
+}
+
+// Never mistake a directory or linked source for a regular referenced file.
+fn reference_status(dir: &Path, file: &str) -> Result<(), &'static str> {
+    let mut path = dir.to_path_buf();
+    let mut parts = Path::new(file).components().peekable();
+    while let Some(part) = parts.next() {
+        let std::path::Component::Normal(name) = part else {
+            return Err("unsafe");
+        };
+        path.push(name);
+        let meta = fs::symlink_metadata(&path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                "missing"
+            } else {
+                "unreadable"
+            }
+        })?;
+        if parts.peek().is_some() || file.ends_with('/') {
+            if !meta.is_dir() {
+                return Err("unsafe");
+            }
+        } else if !meta.is_file() {
+            return Err("unsafe");
+        }
+    }
+    Ok(())
 }
 
 /// Paths written as `` `references/...` `` (same as the regex `` `(references/[^`]+)` ``).
@@ -162,6 +198,59 @@ mod tests {
         let report = validate(&root.join("skills")).unwrap();
         assert_eq!(report.checked, 2);
         assert!(report.errors.is_empty(), "{:?}", report.errors);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unreferenced_nonregular_source_is_still_invalid() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write_skill(root, "demo", "---\nname: demo\ndescription: Fine.\n---\n");
+        let ordinary = root.join("ordinary.txt");
+        fs::write(&ordinary, "ordinary fixture").unwrap();
+        std::os::unix::fs::symlink(ordinary, root.join("skills/demo/linked.txt")).unwrap();
+        assert!(!validate(&root.join("skills")).unwrap().errors.is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_reference_is_not_a_regular_source_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write_skill(
+            root,
+            "demo",
+            "---\nname: demo\ndescription: Fine.\n---\nSee `references/link.md`.\n",
+        );
+        let ordinary = root.join("ordinary.txt");
+        fs::write(&ordinary, "ordinary fixture").unwrap();
+        fs::create_dir(root.join("skills/demo/references")).unwrap();
+        std::os::unix::fs::symlink(&ordinary, root.join("skills/demo/references/link.md")).unwrap();
+        assert!(!validate(&root.join("skills")).unwrap().errors.is_empty());
+    }
+
+    #[test]
+    fn explicit_directory_reference_is_supported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        write_skill(
+            root,
+            "demo",
+            "---\nname: demo\ndescription: Fine.\n---\nSee `references/types/`.\n",
+        );
+        fs::create_dir_all(root.join("skills/demo/references/types")).unwrap();
+        let report = validate(&root.join("skills")).unwrap();
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+    }
+
+    #[test]
+    fn empty_catalog_is_not_a_successful_validation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("skills");
+        fs::create_dir(&dir).unwrap();
+        let report = validate(&dir).unwrap();
+        assert_eq!(report.checked, 0);
+        assert_eq!(report.errors.len(), 1);
     }
 
     #[test]

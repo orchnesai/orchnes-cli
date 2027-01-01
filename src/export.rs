@@ -151,13 +151,19 @@ fn rule_body(sk: &Skill) -> String {
     }
 }
 
+// JSON double-quoted strings are valid YAML scalars. Quote descriptions to
+// preserve punctuation, types and line breaks in the exported frontmatter.
+fn quoted_description(sk: &Skill) -> String {
+    serde_json::to_string(sk.description()).expect("serializing a string cannot fail")
+}
+
 fn cursor_rule(sk: &Skill) -> OutFile {
     let always = sk.name() == ALWAYS_ON;
     text(
         format!(".cursor/rules/{}.mdc", sk.name()),
         format!(
             "---\ndescription: {}\nglobs:\nalwaysApply: {always}\n---\n\n{}",
-            sk.description(),
+            quoted_description(sk),
             rule_body(sk)
         ),
     )
@@ -190,7 +196,7 @@ fn windsurf_rule(sk: &Skill) -> OutFile {
         format!(".windsurf/rules/{}.md", sk.name()),
         format!(
             "---\ntrigger: {trigger}\ndescription: {}\n---\n\n{}",
-            sk.description(),
+            quoted_description(sk),
             rule_body(sk)
         ),
     )
@@ -202,7 +208,7 @@ fn continue_rule(sk: &Skill) -> OutFile {
         format!(
             "---\nname: {}\ndescription: {}\nalwaysApply: {}\n---\n\n{}",
             sk.name(),
-            sk.description(),
+            quoted_description(sk),
             sk.name() == ALWAYS_ON,
             rule_body(sk)
         ),
@@ -214,17 +220,39 @@ fn claude_zip(sk: &Skill) -> Result<OutFile, ExportError> {
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
-    for file in files_under(&sk.dir)? {
-        let rel = file.strip_prefix(&sk.dir).unwrap_or(&file);
-        let name: Vec<String> = std::iter::once(sk.name().to_string())
+    let entries = source_entries(&sk.dir)?;
+    let document = sk.skill_md();
+    if !entries.files.contains(&document) {
+        return Err(io_err(&document)(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "mandatory skill document missing",
+        )));
+    }
+    let archive_name = |path: &Path| {
+        let rel = path
+            .strip_prefix(&sk.dir)
+            .expect("source entry is below skill directory");
+        std::iter::once(sk.name().to_string())
             .chain(
                 rel.components()
                     .map(|c| c.as_os_str().to_string_lossy().into()),
             )
-            .collect();
-        zip.start_file(name.join("/"), opts)?;
-        zip.write_all(&fs::read(&file).map_err(io_err(&file))?)
-            .map_err(io_err(&file))?;
+            .collect::<Vec<String>>()
+            .join("/")
+    };
+    for directory in entries.empty_dirs {
+        zip.add_directory(format!("{}/", archive_name(&directory)), opts)?;
+    }
+    for file in entries.files {
+        let bytes = fs::read(&file).map_err(io_err(&file))?;
+        if file == document && bytes != sk.raw.as_bytes() {
+            return Err(io_err(&file)(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "skill document changed since loading",
+            )));
+        }
+        zip.start_file(archive_name(&file), opts)?;
+        zip.write_all(&bytes).map_err(io_err(&file))?;
     }
     Ok(OutFile {
         path: format!("{}.zip", sk.name()).into(),
@@ -234,20 +262,49 @@ fn claude_zip(sk: &Skill) -> Result<OutFile, ExportError> {
 
 /// All files under `dir`, recursively, sorted.
 pub fn files_under(dir: &Path) -> Result<Vec<PathBuf>, ExportError> {
+    Ok(source_entries(dir)?.files)
+}
+
+pub(crate) struct SourceEntries {
+    pub files: Vec<PathBuf>,
+    pub empty_dirs: Vec<PathBuf>,
+}
+
+pub(crate) fn source_entries(dir: &Path) -> Result<SourceEntries, ExportError> {
     let mut files = Vec::new();
+    let mut empty_dirs = Vec::new();
+    if !fs::symlink_metadata(dir).map_err(io_err(dir))?.is_dir() {
+        return Err(io_err(dir)(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "source must be a directory",
+        )));
+    }
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
+        let mut has_entries = false;
         for entry in fs::read_dir(&d).map_err(io_err(&d))? {
-            let path = entry.map_err(io_err(&d))?.path();
-            if path.is_dir() {
+            let entry = entry.map_err(io_err(&d))?;
+            has_entries = true;
+            let path = entry.path();
+            let kind = entry.file_type().map_err(io_err(&path))?;
+            if kind.is_dir() {
                 stack.push(path);
-            } else {
+            } else if kind.is_file() {
                 files.push(path);
+            } else {
+                return Err(io_err(&path)(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "source entry must be a regular file or directory",
+                )));
             }
+        }
+        if !has_entries && d != dir {
+            empty_dirs.push(d);
         }
     }
     files.sort();
-    Ok(files)
+    empty_dirs.sort();
+    Ok(SourceEntries { files, empty_dirs })
 }
 
 #[cfg(test)]
@@ -311,7 +368,7 @@ mod tests {
         let out = tmp.path();
         assert_eq!(
             render_one(&skills, Format::Cursor, out, ".cursor/rules/demo.mdc"),
-            "---\ndescription: Demo skill.\nglobs:\nalwaysApply: false\n---\n\n> Reference files mentioned below are in `.agents/skills/demo/references/` (install with `orchnes install --target agents`).\n\n# demo\nBody of demo.\n"
+            "---\ndescription: \"Demo skill.\"\nglobs:\nalwaysApply: false\n---\n\n> Reference files mentioned below are in `.agents/skills/demo/references/` (install with `orchnes install --target agents`).\n\n# demo\nBody of demo.\n"
         );
         assert!(
             render_one(
@@ -324,7 +381,7 @@ mod tests {
         );
         assert!(
             render_one(&skills, Format::Windsurf, out, ".windsurf/rules/demo.md")
-                .starts_with("---\ntrigger: model_decision\ndescription: Demo skill.\n---\n")
+                .starts_with("---\ntrigger: model_decision\ndescription: \"Demo skill.\"\n---\n")
         );
         assert!(
             render_one(
@@ -337,9 +394,49 @@ mod tests {
         );
         assert!(
             render_one(&skills, Format::Continue, out, ".continue/rules/demo.md").starts_with(
-                "---\nname: demo\ndescription: Demo skill.\nalwaysApply: false\n---\n"
+                "---\nname: demo\ndescription: \"Demo skill.\"\nalwaysApply: false\n---\n"
             )
         );
+    }
+
+    #[test]
+    fn rule_descriptions_round_trip_as_strings() {
+        let (_tmp, skills) = fixture();
+        for description in [
+            "A plain sentence.",
+            "Status: ready",
+            "A # note",
+            "first\nsecond",
+            "true",
+            "123",
+            "quote \"and\" backslash \\",
+        ] {
+            let mut skill = skills[1].clone();
+            skill.frontmatter.description = description.into();
+            for format in [Format::Cursor, Format::Windsurf, Format::Continue] {
+                let file = render(std::slice::from_ref(&skill), format)
+                    .unwrap()
+                    .remove(0);
+                let rendered = String::from_utf8(file.bytes).unwrap();
+                let (frontmatter, _) = crate::skill::split_frontmatter(&rendered, "demo").unwrap();
+                let metadata: serde_norway::Value = serde_norway::from_str(frontmatter).unwrap();
+                assert_eq!(
+                    metadata["description"].as_str(),
+                    Some(description),
+                    "{format:?}: {rendered}"
+                );
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn archive_refuses_nonregular_source_entry() {
+        let (tmp, skills) = fixture();
+        let ordinary = tmp.path().join("ordinary.txt");
+        fs::write(&ordinary, "ordinary fixture").unwrap();
+        std::os::unix::fs::symlink(&ordinary, skills[1].dir.join("references/link.md")).unwrap();
+        assert!(render(&skills, Format::ClaudeZip).is_err());
     }
 
     #[test]
@@ -360,6 +457,24 @@ mod tests {
             1,
             "index only"
         );
+    }
+
+    #[test]
+    fn archive_refuses_source_without_mandatory_document() {
+        let (_tmp, skills) = fixture();
+        fs::remove_file(skills[1].dir.join("SKILL.md")).unwrap();
+        assert!(render(&skills, Format::ClaudeZip).is_err());
+    }
+
+    #[test]
+    fn archive_preserves_explicit_empty_reference_directory() {
+        let (tmp, skills) = fixture();
+        fs::create_dir_all(skills[1].dir.join("references/types")).unwrap();
+        let out = tmp.path().join("zips");
+        export(&skills, Format::ClaudeZip, &out).unwrap();
+        let mut archive =
+            zip::ZipArchive::new(fs::File::open(out.join("demo.zip")).unwrap()).unwrap();
+        assert!(archive.by_name("demo/references/types/").unwrap().is_dir());
     }
 
     #[test]
