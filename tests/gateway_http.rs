@@ -187,6 +187,39 @@ fn ask_falls_back_over_real_http_and_logs() {
 }
 
 #[test]
+fn ask_does_not_wrap_or_panic_on_overflowing_log_token_total() {
+    let (base, _rx) = fake_provider(vec![(
+        200,
+        r#"{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":18446744073709551615,"completion_tokens":1}}"#,
+    )]);
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("gateway.yaml");
+    fs::write(
+        &cfg,
+        format!("models:\n  - {{id: local, provider: openai, base_url: '{base}', model: synthetic, tier: T2, local: true}}\n"),
+    )
+    .unwrap();
+    let log = dir.path().join("run.log");
+    let o = orchnes(
+        &[
+            "ask",
+            "--config",
+            cfg.to_str().unwrap(),
+            "--tier",
+            "T2",
+            "--log",
+            log.to_str().unwrap(),
+            "synthetic",
+        ],
+        &[],
+    );
+    assert!(o.status.success(), "stderr: {}", text(&o.stderr));
+    assert_eq!(text(&o.stdout), "ok\n");
+    let line = fs::read_to_string(log).unwrap();
+    assert!(line.contains("| n/a | cost n/a |"), "{line}");
+}
+
+#[test]
 fn sensitive_requests_never_reach_hosted_models() {
     let dir = tempfile::tempdir().unwrap();
     let cfg = dir.path().join("g.yaml");

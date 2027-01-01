@@ -280,9 +280,11 @@ pub struct Completion {
     pub model_id: String,
     pub tier: Tier,
     pub text: String,
+    /// Provider-reported input tokens, or zero when unavailable (legacy API).
     pub input_tokens: u64,
+    /// Provider-reported output tokens, or zero when unavailable (legacy API).
     pub output_tokens: u64,
-    /// None when the model has no prices configured.
+    /// Successful-call estimate only; None unless both counters and rates are valid.
     pub cost_usd: Option<f64>,
 }
 
@@ -397,8 +399,8 @@ pub fn parse_response(
                     .as_str()
                     .unwrap_or("")
                     .to_string(),
-                v["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
-                v["usage"]["completion_tokens"].as_u64().unwrap_or(0),
+                v["usage"]["prompt_tokens"].as_u64(),
+                v["usage"]["completion_tokens"].as_u64(),
             )
         }
         Provider::Anthropic => {
@@ -424,8 +426,8 @@ pub fn parse_response(
                 .unwrap_or_default();
             (
                 text,
-                v["usage"]["input_tokens"].as_u64().unwrap_or(0),
-                v["usage"]["output_tokens"].as_u64().unwrap_or(0),
+                v["usage"]["input_tokens"].as_u64(),
+                v["usage"]["output_tokens"].as_u64(),
             )
         }
     };
@@ -440,9 +442,11 @@ pub fn parse_response(
         model_id: spec.id.clone(),
         tier: spec.tier,
         text,
-        input_tokens: input,
-        output_tokens: output,
-        cost_usd: cost(spec, input, output),
+        input_tokens: input.unwrap_or(0),
+        output_tokens: output.unwrap_or(0),
+        // Preserve the existing token fields for callers, but don't transform absent
+        // or malformed provider usage into a misleading zero/partial cost estimate.
+        cost_usd: input.zip(output).and_then(|(i, o)| cost(spec, i, o)),
     })
 }
 
@@ -713,7 +717,10 @@ fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
 
 pub fn cost(spec: &ModelSpec, input: u64, output: u64) -> Option<f64> {
     match (spec.price_in, spec.price_out) {
-        (Some(pi), Some(po)) => Some((input as f64 * pi + output as f64 * po) / 1_000_000.0),
+        (Some(pi), Some(po)) if pi.is_finite() && po.is_finite() && pi >= 0.0 && po >= 0.0 => {
+            let estimate = (input as f64 * pi + output as f64 * po) / 1_000_000.0;
+            estimate.is_finite().then_some(estimate)
+        }
         _ => None,
     }
 }
@@ -1475,6 +1482,66 @@ mod tests {
             ("Hello!", 20, 5)
         );
         assert_eq!(a.cost_usd, None);
+    }
+
+    #[test]
+    fn unknown_or_invalid_usage_never_reports_a_price() {
+        for (provider, body, input_key, output_key) in [
+            (
+                Provider::Openai,
+                OPENAI_OK,
+                "prompt_tokens",
+                "completion_tokens",
+            ),
+            (
+                Provider::Anthropic,
+                ANTHROPIC_OK,
+                "input_tokens",
+                "output_tokens",
+            ),
+        ] {
+            let mut model = spec("m", provider, Tier::T2);
+            model.price_in = Some(2.0);
+            model.price_out = Some(4.0);
+            for usage in [
+                Value::Null,
+                json!({(input_key): 3}),
+                json!({(output_key): 2}),
+                json!({(input_key): -1, (output_key): 2}),
+                json!({(input_key): 3, (output_key): "2"}),
+                json!({(input_key): 3, (output_key): 2.5}),
+                json!({(input_key): 1e25, (output_key): 2}),
+            ] {
+                let mut response: Value = serde_json::from_str(body).unwrap();
+                response["usage"] = usage;
+                let completion = parse(&model, 200, &response.to_string()).unwrap();
+                assert_eq!(completion.cost_usd, None, "invalid usage: {response}");
+            }
+            // Explicit zero is a valid counter, unlike absent usage.
+            let mut response: Value = serde_json::from_str(body).unwrap();
+            response["usage"] = json!({(input_key): 0, (output_key): 0});
+            assert_eq!(
+                parse(&model, 200, &response.to_string()).unwrap().cost_usd,
+                Some(0.0)
+            );
+        }
+    }
+
+    #[test]
+    fn non_finite_or_negative_prices_do_not_produce_estimates() {
+        let mut model = spec("m", Provider::Openai, Tier::T2);
+        model.price_out = Some(1.0);
+        for price in [f64::NAN, f64::INFINITY, -0.01, f64::MAX] {
+            model.price_in = Some(price);
+            assert_eq!(cost(&model, 100, 2), None);
+            model.price_out = Some(price);
+            model.price_in = Some(1.0);
+            assert_eq!(cost(&model, 100, 2), None);
+            model.price_out = Some(1.0);
+        }
+        model.price_in = Some(0.0);
+        model.price_out = Some(0.0);
+        assert_eq!(cost(&model, 100, 2), Some(0.0));
     }
 
     #[test]
