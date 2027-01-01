@@ -78,15 +78,20 @@ pub fn split_frontmatter<'a>(text: &'a str, label: &str) -> Result<(&'a str, &'a
         .strip_prefix("---\n")
         .or_else(|| text.strip_prefix("---\r\n"))
         .ok_or_else(|| SkillError::MissingFrontmatter(label.into()))?;
-    let end = rest
-        .find("\n---")
-        .ok_or_else(|| SkillError::UnterminatedFrontmatter(label.into()))?;
-    let yaml = &rest[..end];
-    let yaml = yaml.strip_suffix('\r').unwrap_or(yaml);
-    let after = &rest[end + 4..];
-    // Drop the rest of the closing `---` line and leading blank lines.
-    let body = after.split_once('\n').map_or("", |(_, b)| b);
-    Ok((yaml, body.trim_start_matches(['\r', '\n'])))
+    let mut start = 0;
+    for line in rest.split_inclusive('\n') {
+        let end = start + line.len();
+        let candidate = line.strip_suffix('\n').unwrap_or(line);
+        let candidate = candidate.strip_suffix('\r').unwrap_or(candidate);
+        if candidate == "---" {
+            let yaml = &rest[..start];
+            let yaml = yaml.strip_suffix('\n').unwrap_or(yaml);
+            let yaml = yaml.strip_suffix('\r').unwrap_or(yaml);
+            return Ok((yaml, rest[end..].trim_start_matches(['\r', '\n'])));
+        }
+        start = end;
+    }
+    Err(SkillError::UnterminatedFrontmatter(label.into()))
 }
 
 pub fn parse_frontmatter(yaml: &str, label: &str) -> Result<Frontmatter, SkillError> {
@@ -115,6 +120,21 @@ pub fn load_skill(dir: &Path) -> Result<Skill, SkillError> {
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let path = dir.join("SKILL.md");
+    for (component, expect_dir) in [(dir, true), (path.as_path(), false)] {
+        let metadata = fs::symlink_metadata(component).map_err(|source| SkillError::Io {
+            path: component.to_path_buf(),
+            source,
+        })?;
+        if (expect_dir && !metadata.is_dir()) || (!expect_dir && !metadata.is_file()) {
+            return Err(SkillError::Io {
+                path: component.to_path_buf(),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "skill source must be a regular file or directory",
+                ),
+            });
+        }
+    }
     let raw = fs::read_to_string(&path).map_err(|source| SkillError::Io { path, source })?;
     let (yaml, body) = split_frontmatter(&raw, &folder)?;
     let frontmatter = parse_frontmatter(yaml, &folder)?;
@@ -144,7 +164,7 @@ pub fn frontmatter_errors(fm: &Frontmatter, folder: &str) -> Vec<SkillError> {
         });
     }
     let len = fm.description.chars().count();
-    if len == 0 || len > MAX_DESCRIPTION {
+    if fm.description.trim().is_empty() || len > MAX_DESCRIPTION {
         errors.push(SkillError::BadDescription {
             skill: folder.into(),
             len,
@@ -245,6 +265,46 @@ mod tests {
             split_frontmatter("---\r\nname: x\r\n", "x"),
             Err(SkillError::UnterminatedFrontmatter(_))
         ));
+    }
+
+    #[test]
+    fn only_exact_closing_delimiter_is_accepted() {
+        for suffix in ["---extra", "--- trailing", "----"] {
+            let source = format!("---\nname: demo\ndescription: Example.\n{suffix}\n# Body\n");
+            assert!(matches!(
+                split_frontmatter(&source, "demo"),
+                Err(SkillError::UnterminatedFrontmatter(_))
+            ));
+        }
+        let (yaml, body) =
+            split_frontmatter("---\r\nname: demo\r\ndescription: Example.\r\n---", "demo").unwrap();
+        assert_eq!(yaml, "name: demo\r\ndescription: Example.");
+        assert_eq!(body, "");
+    }
+
+    #[test]
+    fn description_must_contain_non_whitespace() {
+        let fm = Frontmatter {
+            name: "demo".into(),
+            description: "  \t".into(),
+            license: None,
+        };
+        assert!(matches!(
+            frontmatter_errors(&fm, "demo").as_slice(),
+            [SkillError::BadDescription { .. }]
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_skill_document_is_not_a_regular_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("ordinary.md");
+        fs::write(&source, GOOD).unwrap();
+        let dir = tmp.path().join("demo");
+        fs::create_dir(&dir).unwrap();
+        std::os::unix::fs::symlink(source, dir.join("SKILL.md")).unwrap();
+        assert!(load_skill(&dir).is_err());
     }
 
     #[test]

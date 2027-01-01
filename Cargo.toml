@@ -37,6 +37,5 @@ ureq = "3"
 # Provider request/response bodies are free-form JSON.
 serde_json = "1"
 
-[dev-dependencies]
-# Self-cleaning temp dirs for fixtures and export tests.
+# Self-cleaning staging dirs for safe installation and test fixtures.
 tempfile = "3"
