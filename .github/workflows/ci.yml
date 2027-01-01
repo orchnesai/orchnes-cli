@@ -30,6 +30,11 @@ jobs:
       - run: cargo test --locked
         env:
           ORCHNES_SKILLS_DIR: ${{ github.workspace }}/orchnes-360/skills
+      # Real built binary against isolated loopback fixtures; no model credentials.
+      - name: Verify gateway failure lab and routing benchmark
+        run: |
+          python3 -B -m unittest discover -s plugins/gateway-failure-lab/tests -v
+          python3 -B plugins/gateway-failure-lab/skills/gateway-failure-lab/scripts/gateway_lab.py --binary target/debug/orchnes --repeat 3
       # Keep the public library API documentation and examples buildable.
       - run: cargo doc --no-deps --locked
         env:

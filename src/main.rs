@@ -383,7 +383,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     tier: c.tier.to_string(),
                     verdicts: "-".into(),
                     evidence,
-                    tokens: format!("{} tok", c.input_tokens + c.output_tokens),
+                    tokens: c
+                        .input_tokens
+                        .checked_add(c.output_tokens)
+                        .map_or_else(|| "n/a".to_string(), |total| format!("{total} tok")),
                     cost,
                     why,
                 };
